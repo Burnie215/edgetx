@@ -4,7 +4,7 @@ V12 Fusion is a community fork of EdgeTX pre‑3.0 for the HelloRadioSky V12. It
 
 **First public release · r62**
 
-[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62-source.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r62)
+[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62-source-with-notices.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62-with-notices.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r62)
 
 ## Screenshots
 
@@ -56,12 +56,12 @@ The public build was compiled for V12 and exercised in the simulator. The releas
 
 ## Build or apply the patch
 
-The r62 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git am EdgeTX-V12-Fusion-r62.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
+The r62 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r62-with-notices.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
 
-To build from the published tag, clone with the pinned submodules or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
+To build from the published tag, clone the r62 source tag with its license notices and pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
 
 ```sh
-git clone --branch r62 --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
+git clone --branch r62-source-notices --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
 cd edgetx-v12
 EDGETX_VERSION_SUFFIX=v12-fusion-r62 cmake -S . -B build/v12-firmware -G Ninja \
   -DEdgeTX_SUPERBUILD=OFF -DNATIVE_BUILD=OFF \
@@ -74,4 +74,6 @@ The output is `build/v12-firmware/firmware.uf2`. [Simulator build instructions](
 
 ## Credits and license
 
-V12 Fusion builds on [EdgeTX](https://github.com/EdgeTX/edgetx) and its contributors. The fork preserves the upstream [GPL license](LICENSE) and the license notices of bundled components.
+V12 Fusion builds on [EdgeTX](https://github.com/EdgeTX/edgetx) and its contributors. This fork distributes EdgeTX and the V12 Fusion code under the [GNU General Public License, version 2](LICENSE). Individual files and bundled components retain their applicable notices. The [license and attribution notices](NOTICE.md) identify the source package for the r62 firmware.
+
+Some upstream icon assets were provided by [Icons8](https://icons8.com/). The upstream Lua documentation is supported by [GitBook](https://www.gitbook.com/).

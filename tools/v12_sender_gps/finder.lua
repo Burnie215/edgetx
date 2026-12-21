@@ -1,3 +1,4 @@
+-- V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 local M = {}
 local sampleInterval, discoveryInterval, saveInterval = 20, 500, 1000
 local maxPositionDelay = 18 -- telemetry delay is measured in 160 ms ticks

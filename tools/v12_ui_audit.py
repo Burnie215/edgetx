@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 """Compare named actions and their control definitions in the two V12 UIs."""
 
 from argparse import ArgumentParser

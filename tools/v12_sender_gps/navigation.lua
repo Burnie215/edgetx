@@ -1,3 +1,4 @@
+-- V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 local M = {}
 local directions = {"N", "NO", "O", "SO", "S", "SW", "W", "NW"}
 

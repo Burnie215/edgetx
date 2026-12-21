@@ -1,3 +1,4 @@
+# Modified by the V12 Fusion project for release r62 (2026-12-21).
 if(HARDWARE_KEYS)
   add_definitions(-DHARDWARE_KEYS)
 endif()

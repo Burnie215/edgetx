@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 """Exercise and count V12 controls using the simulator's normal key input."""
 
 from argparse import ArgumentParser
