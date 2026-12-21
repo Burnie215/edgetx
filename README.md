@@ -2,17 +2,17 @@
 
 V12 Fusion is a community fork of EdgeTX pre‑3.0 for the HelloRadioSky V12. It uses the 320 × 240 display and 5D wheel for compact, single-screen settings, direct page navigation and live readouts where they help you make an adjustment.
 
-**Current release · r64**
+**Current release · r69**
 
-[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r64/EdgeTX-V12-Fusion-r64.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r64/EdgeTX-V12-Fusion-r64-source.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r64/EdgeTX-V12-Fusion-r64.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r64)
+[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r69/EdgeTX-V12-Fusion-r69.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r69/EdgeTX-V12-Fusion-r69-source.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r69/EdgeTX-V12-Fusion-r69.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r69)
 
 ## Screenshots
 
-These are r62 simulator captures at the radio's native resolution. Model names, images and telemetry are demo data.
+The Flight dashboard image is from r69. The other gallery images are from r62, at the radio's native resolution. Model names, images and telemetry are demo data.
 
 | Flight dashboard | Controls dashboard | Channel monitor |
 | --- | --- | --- |
-| ![Flight dashboard with attitude, altitude, GPS and battery readouts](docs/v12-fusion/screenshots/dashboard-flight.png) | ![Physical switches, trims, pots and gimbal trails](docs/v12-fusion/screenshots/dashboard-controls.png) | ![Channels with live mix and output levels](docs/v12-fusion/screenshots/dashboard-channels.png) |
+| ![Flight dashboard with attitude, altitude, GPS and battery readouts](docs/v12-fusion/screenshots/r69-flight-dark.png) | ![Physical switches, trims, pots and gimbal trails](docs/v12-fusion/screenshots/dashboard-controls.png) | ![Channels with live mix and output levels](docs/v12-fusion/screenshots/dashboard-channels.png) |
 
 | Model menu | Radio hardware | Screen layouts |
 | --- | --- | --- |
@@ -50,20 +50,20 @@ The interface uses the existing EdgeTX model fields, mixer, RF modules and Lua r
 
 ## Install on the V12
 
-Back up the radio settings and SD card first. With the radio off, hold both horizontal trims inward while pressing Power to enter the V12 bootloader. Connect USB and copy the r64 `.uf2` to the bootloader's UF2 drive. Wait for the update to finish. Verify your model settings and channel outputs on the bench before flying. [EdgeTX V12 bootloader instructions](https://manual.edgetx.org/edgetx-how-to/access-dfu-and-bootloader-mode#helloradiosky-v12)
+Back up the radio settings and SD card first. With the radio off, hold both horizontal trims inward while pressing Power to enter the V12 bootloader. Connect USB and copy the r69 `.uf2` to the bootloader's UF2 drive. Wait for the update to finish. Verify your model settings and channel outputs on the bench before flying. [EdgeTX V12 bootloader instructions](https://manual.edgetx.org/edgetx-how-to/access-dfu-and-bootloader-mode#helloradiosky-v12)
 
-The public build was compiled for V12 and exercised in the simulator. The release includes the tested r64 binary and its SHA-256 checksum. The binary reports development revision `729ab833` in its version string. The public tag pins the source snapshot used for that build. Receiver, RF and trainer behavior depend on the connected hardware.
+The public build was compiled for V12 and exercised in the simulator. The release includes the tested r69 binary and its SHA-256 checksum. The binary reports development revision `729ab833` in its version string. The public tag pins the source snapshot used for that build. Receiver, RF and trainer behavior depend on the connected hardware.
 
 ## Build or apply the patch
 
-The r64 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r64.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
+The r69 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r69.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
 
-To build from the published tag, clone the r64 tag with its pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
+To build from the published tag, clone the r69 tag with its pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
 
 ```sh
-git clone --branch r64 --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
+git clone --branch r69 --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
 cd edgetx-v12
-EDGETX_VERSION_SUFFIX=v12-fusion-r64 cmake -S . -B build/v12-firmware -G Ninja \
+EDGETX_VERSION_SUFFIX=v12-fusion-r69 cmake -S . -B build/v12-firmware -G Ninja \
   -DEdgeTX_SUPERBUILD=OFF -DNATIVE_BUILD=OFF \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain/arm-none-eabi.cmake \
   -DPCB=V12 -DV12_NATIVE_UI=ON -DBOOTLOADER=ON -DCMAKE_BUILD_TYPE=Release

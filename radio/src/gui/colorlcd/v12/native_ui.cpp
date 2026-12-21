@@ -23,6 +23,9 @@
 #include "native_modal.h"
 #include "options.h"
 #include "view_text.h"
+#if defined(LUA)
+#include "standalone_lua.h"
+#endif
 
 // Only the model and storage backends are shared with EdgeTX. The V12 pages,
 // navigation, focus and drawing remain independent from its widget library.
@@ -74,6 +77,10 @@ V12NativeUI::V12NativeUI(lv_obj_t* parent)
         if (ui->sampleControlSelection()) ui->redraw();
         if (ui->textResult != TextResult::None)
           ui->finishTextKeyboard(ui->textResult == TextResult::Save);
+#if defined(LUA)
+        ui->flightVtx.update(ui->screen == Screen::Home && ui->design.active() == v12::Design::Fusion &&
+                                !StandaloneLuaWindow::instance(), lv_tick_get());
+#endif
         if (ui->design.active() != v12::Design::Native) ui->designHistory.sample();
         const auto page = ui->isInlineOverlayScreen(ui->screen) ? ui->overlayBaseScreen : ui->screen;
         if (page == Screen::Mixes) {
@@ -111,6 +118,7 @@ V12NativeUI::V12NativeUI(lv_obj_t* parent)
         const bool showingBatteryRange = ui->screen == Screen::RadioSettings && ui->scroll == 0 &&
             ui->radioPage == v12::RadioPage::Hardware;
         const bool showingLiveSettings =
+            ui->screen == Screen::Inputs || ui->screen == Screen::Mixes ||
             ui->screen == Screen::FlightModes || ui->screen == Screen::LogicalSwitches ||
             ui->screen == Screen::LogicalMonitor || ui->screen == Screen::SpecialFunctions ||
             ui->screen == Screen::OutputSettings || ui->screen == Screen::TimerList ||
@@ -125,10 +133,6 @@ V12NativeUI::V12NativeUI(lv_obj_t* parent)
             ui->screen == Screen::RfModule || ui->screen == Screen::ModuleVersions ||
             ui->screen == Screen::TelemetryLive || ui->screen == Screen::Statistics ||
             ui->screen == Screen::Outputs || showingBatteryRange || showingLiveSettings ||
-            (ui->screen == Screen::Mixes &&
-             (ui->showMixMonitors || ui->design.active() == v12::Design::Rail ||
-              ui->design.active() == v12::Design::Atlas || ui->design.active() == v12::Design::Stack ||
-              ui->design.active() == v12::Design::Fusion)) ||
             ui->screen == Screen::Calibration || ui->screen == Screen::Afhds) ui->redraw();
       },
       100, this);

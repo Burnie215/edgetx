@@ -10,6 +10,7 @@
 #include <string>
 
 #include "design_canvas.h"
+#include "flight_vtx.h"
 
 namespace v12 {
 
@@ -49,6 +50,7 @@ class DesignFlightHistory
 };
 
 void drawDesignFlight(DesignCanvas& ui, const std::string& model,
-                      const DesignFlightHistory& history, int pages);
+                      const DesignFlightHistory& history, int pages,
+                      std::optional<VideoChannel> video);
 
 }  // namespace v12

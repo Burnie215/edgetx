@@ -143,7 +143,7 @@ void graph(DesignCanvas& ui, const DesignMixer& data)
   }
   paintChamfer(ui, {150, 200, 154, 13}, 3, ui.background, ui.rule);
   ui.text(151, 200, 72, "IN  " + mixInputText(data), ui.accent, xs, middle);
-  ui.text(225, 200, 78, "OUT  " + signedPercent(data.output), ui.accent, xs, middle);
+  ui.text(225, 200, 78, "OUT  " + data.outputMicroseconds, ui.accent, xs, middle);
 }
 
 void mixer(DesignCanvas& ui, const DesignMixer& data)
@@ -179,7 +179,7 @@ void mixer(DesignCanvas& ui, const DesignMixer& data)
           ui.text(62, y + 3, 17, std::to_string(row.mappings), ui.accent, xs, middle);
         }
         ui.text(84, y + 3, 55, row.source, ui.ink, xs);
-        ui.text(143, y + 3, 37, row.weight, ui.accent, xs);
+        ui.rowText(143, y + 3, 37, row.weight, ui.accent, row.active, xs);
         ui.text(182, y + 3, 42, data.monitor ? row.mixed : row.sw, ui.ink, xs);
         ui.text(226, y + 3, 42, data.monitor ? row.output : row.curve, ui.accent, xs);
         ui.text(270, y + 3, 33, row.name, ui.muted, xs, end);

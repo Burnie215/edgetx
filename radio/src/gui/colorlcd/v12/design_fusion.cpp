@@ -86,7 +86,7 @@ void mixerChart(DesignCanvas& ui, const DesignMixer& data)
     ui.text(176, 42, 127, "OUTPUT %  /  " + data.curve, ui.muted, small);
     ui.line(176, 202, 304, 202, ui.rule);
     ui.text(176, 211, 60, "IN " + mixInputText(data), ui.ink, label, center);
-    ui.text(240, 211, 64, "OUT " + signedPercent(data.output), ui.ink, label, center);
+    ui.text(241, 212, 63, "OUT " + data.outputMicroseconds, ui.ink, small, center);
   } else {
     ui.line(166, 33, 166, 236, ui.rule);
     if (data.hasCurve) {
@@ -101,6 +101,11 @@ void mixerChart(DesignCanvas& ui, const DesignMixer& data)
       ui.text(200, 201, 36, data.offset, ui.ink, label, right);
       ui.text(244, 202, 20, "SW", ui.muted, small);
       ui.text(265, 201, 42, data.sw, ui.ink, label, right);
+      if (!data.placing) {
+        ui.line(174, 218, 307, 218, ui.rule);
+        ui.text(174, 223, 35, "OUT", ui.muted, small);
+        ui.text(214, 221, 93, data.outputMicroseconds, ui.ink, label, right);
+      }
     }
   }
   if (!data.hasCurve) return;
@@ -155,8 +160,11 @@ void mixerTable(DesignCanvas& ui, const DesignMixer& data)
   constexpr int weightWidth = 38;
   ui.text(14, 34, 57, "CH / SUM", ui.muted, small);
   ui.text(73, 34, 61, "SOURCE", ui.muted, small);
-  ui.text(weightX, 34, weightWidth, data.monitor ? "MIX" : "WT", ui.muted, small, right);
-  if (data.monitor) ui.text(187, 34, 43, "OUT", ui.muted, small, right);
+  ui.text(weightX, 34, weightWidth, "WT", ui.muted, small, right);
+  if (data.monitor) {
+    ui.text(199, 34, 43, "MIX", ui.muted, small, right);
+    ui.text(261, 34, 43, "OUT", ui.muted, small, right);
+  }
   for (int i = 0; i < int(data.lines.size()); ++i) {
     const auto& row = data.lines[i];
     const int y = 50 + i * ListMetrics::step;
@@ -181,8 +189,11 @@ void mixerTable(DesignCanvas& ui, const DesignMixer& data)
         ui.line(70, centerY, 72, centerY, row.focused ? ui.accent : ui.rule);
       }
       ui.text(73, y + 2, weightX - 74, row.source, ui.ink, label);
-      ui.text(weightX, y + 2, weightWidth, data.monitor ? row.mixed : row.weight, ui.ink, label, right);
-      if (data.monitor) ui.text(187, y + 2, 43, row.output, ui.ink, label, right);
+      ui.rowText(weightX, y + 2, weightWidth, row.weight, ui.ink, row.active, label, right);
+      if (data.monitor) {
+        ui.text(199, y + 2, 43, row.mixed, ui.ink, label, right);
+        ui.text(261, y + 2, 43, row.output, ui.ink, label, right);
+      }
       if (row.picked) ui.dot(11, y + 8, 2, ui.warning);
     }
     if (row.placement) {

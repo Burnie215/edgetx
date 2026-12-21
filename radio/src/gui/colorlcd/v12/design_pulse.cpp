@@ -141,7 +141,7 @@ void graph(DesignCanvas& ui, const DesignMixer& data)
     ui.dot(x, y, 3, ui.accent);
   }
   ui.text(159, 196, 70, "IN  " + mixInputText(data), ui.accent, tiny, center);
-  ui.text(231, 196, 73, "OUT  " + signedPercent(data.output), ui.accent, tiny, center);
+  ui.text(231, 196, 73, "OUT  " + data.outputMicroseconds, ui.accent, tiny, center);
 }
 
 void mixer(DesignCanvas& ui, const DesignMixer& data)
@@ -176,7 +176,7 @@ void mixer(DesignCanvas& ui, const DesignMixer& data)
           ui.text(58, y + 3, 17, std::to_string(row.mappings), ui.accent, tiny, center);
         }
         ui.text(83, y + 3, 56, row.source, ui.ink, tiny);
-        ui.text(143, y + 3, 40, row.weight, ui.accent, tiny);
+        ui.rowText(143, y + 3, 40, row.weight, ui.accent, row.active, tiny);
         ui.text(184, y + 3, 38, data.monitor ? row.mixed : row.sw, ui.ink, tiny);
         ui.text(225, y + 3, 41, data.monitor ? row.output : row.curve, ui.accent, tiny);
         ui.text(269, y + 3, 34, row.name, ui.muted, tiny, right);

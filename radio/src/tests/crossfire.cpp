@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r69 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -24,6 +25,10 @@
 #include "telemetry/telemetry.h"
 #include "telemetry/crossfire.h"
 #include "crc.h"
+
+#if defined(V12_NATIVE_UI) && defined(CROSSFIRE) && defined(LUA)
+#include "gui/colorlcd/v12/flight_vtx.h"
+#endif
 
 #if defined(CROSSFIRE)
 
@@ -55,6 +60,80 @@ TEST(Crossfire, createCrossfireChannelsFrame)
   };
   ASSERT_EQ(memcmp(&crossfire[3], expectedChannelData, sizeof(expectedChannelData)), 0);
 }
+
+TEST(Crossfire, PackNominalRadioPulseWidths)
+{
+  MODEL_RESET();
+  int16_t pulses[MAX_TRAINER_CHANNELS] = {-1000, -778, 0, 1000};
+  uint8_t frame[CROSSFIRE_FRAME_MAXLEN]{};
+  createCrossfireChannelsFrame(INTERNAL_MODULE, frame, pulses);
+  const std::array<int, 4> expected{192, 370, 992, 1792};
+  uint64_t packed = 0;
+  for (int i = 0; i < 6; ++i) packed |= uint64_t(frame[3 + i]) << (8 * i);
+  for (size_t i = 0; i < expected.size(); ++i)
+    EXPECT_EQ((packed >> (11 * i)) & 0x7ff, expected[i]);
+}
+
+#if defined(V12_NATIVE_UI) && defined(LUA)
+TEST(Crossfire, FlightDashboardReadsOnlyReadyAnalogVideoChannel)
+{
+  MODEL_RESET();
+  telemetryQueuesInit();
+  const auto internalProtocol = moduleState[INTERNAL_MODULE].protocol;
+  const auto externalProtocol = moduleState[EXTERNAL_MODULE].protocol;
+  const auto internalMode = moduleState[INTERNAL_MODULE].mode;
+  const auto streaming = telemetryStreaming;
+  moduleState[INTERNAL_MODULE].protocol = PROTOCOL_CHANNELS_CROSSFIRE;
+  moduleState[INTERNAL_MODULE].mode = MODULE_MODE_NORMAL;
+  moduleState[EXTERNAL_MODULE].protocol = 0;
+  telemetryStreaming = 1;
+  outputTelemetryBuffer.reset();
+
+  v12::FlightVtx vtx;
+  vtx.update(false, 900);
+  EXPECT_TRUE(outputTelemetryBuffer.isAvailable());
+  vtx.update(true, 1000);
+  EXPECT_EQ(outputTelemetryBuffer.size, 10);
+  EXPECT_EQ(outputTelemetryBuffer.data[2], 0x7a);  // MSP read
+  EXPECT_EQ(outputTelemetryBuffer.data[7], 88);    // VTX_CONFIG
+  EXPECT_EQ(outputTelemetryBuffer.data[9], crc8(outputTelemetryBuffer.data + 2, 7));
+  outputTelemetryBuffer.reset();
+
+  // Length, CRSF extended header, MSPv1 header, then eight config bytes.
+  uint8_t response[] = {15, 0x7b, 0xea, 0xc8, 0x30, 8, 88, 3, 5, 5, 1, 0, 0xae, 0x16, 1};
+  pushTelemetryDataToQueues(response, sizeof(response));
+  vtx.update(true, 1100);
+  const auto analog = vtx.channel();
+  EXPECT_TRUE(analog.has_value());
+  if (analog) {
+    EXPECT_EQ(analog->band, 5);
+    EXPECT_EQ(analog->channel, 5);
+    EXPECT_EQ(analog->frequency, 5806);
+  }
+  vtx.update(true, 6000);
+  outputTelemetryBuffer.reset();
+  response[7] = 5;  // MSP video device (digital)
+  pushTelemetryDataToQueues(response, sizeof(response));
+  vtx.update(true, 6100);
+  EXPECT_FALSE(vtx.channel().has_value());
+
+  vtx.update(true, 11000);
+  outputTelemetryBuffer.reset();
+  response[7] = 4;
+  pushTelemetryDataToQueues(response, sizeof(response));
+  vtx.update(true, 11100);
+  EXPECT_TRUE(vtx.channel().has_value());
+  vtx.update(true, 23200);
+  EXPECT_FALSE(vtx.channel().has_value());
+
+  vtx.update(false, 24000);
+  outputTelemetryBuffer.reset();
+  moduleState[INTERNAL_MODULE].protocol = internalProtocol;
+  moduleState[EXTERNAL_MODULE].protocol = externalProtocol;
+  moduleState[INTERNAL_MODULE].mode = internalMode;
+  telemetryStreaming = streaming;
+}
+#endif
 
 // Status byte after the 0x16 payload is an ExpressLRS extension, not TBS CRSF
 // spec (semantics per ExpressLRS's TXModuleEndpoint.cpp / crsf_protocol.h).

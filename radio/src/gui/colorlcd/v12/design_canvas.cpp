@@ -347,6 +347,17 @@ void DesignCanvas::text(int x, int y, int width, const std::string& value, lv_co
   lv_draw_label(ctx, &dsc, &area, shown, nullptr);
 }
 
+void DesignCanvas::rowText(int x, int y, int width, const std::string& value, lv_color_t color,
+                           bool active, DesignFont font, lv_text_align_t align)
+{
+  if (active && lv_txt_get_width(value.c_str(), value.size(), fontFor(DesignFont::Bold),
+                                 0, LV_TEXT_FLAG_NONE) <= width) {
+    text(x, y - (font == DesignFont::Small), width, value, color, DesignFont::Bold, align);
+  } else {
+    text(x, y, width, value, color, font, align);
+  }
+}
+
 void DesignCanvas::corners(DesignBox box, int size, lv_color_t color)
 {
   for (const int x : {box.x, box.right()}) {

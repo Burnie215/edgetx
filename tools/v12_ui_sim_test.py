@@ -7,6 +7,7 @@ from argparse import ArgumentParser
 from contextlib import contextmanager, ExitStack
 import ctypes
 from datetime import datetime, timezone
+import math
 import os
 from pathlib import Path
 import re
@@ -471,6 +472,66 @@ def set_mixer_group_fixture(settings):
     model.write_text(text.replace(original, line, 1))
 
 
+def set_channel_readouts_fixture(settings):
+    model = current_model(settings)
+    text = re.sub(r"^(?:checksum|extendedLimits|limitData|mixData):[^\n]*\n(?: +[^\n]*\n)*",
+                  "", model.read_text(), flags=re.M)
+    mixes = [
+        ("MIN", 100), ("MAX", 0), ("MAX", 100),
+        ("MAX", 100), ("MIN", 100), ("MAX", 100),
+    ]
+    lines = "".join(f' -\n   destCh: {index}\n   srcRaw: "{source}"\n   weight: {weight}\n'
+                    for index, (source, weight) in enumerate(mixes))
+    model.write_text(text.rstrip() + "\nextendedLimits: 1\nmixData:\n" + lines +
+                     "limitData:\n   3:\n      ppmCenter: 37\n      revert: 1\n"
+                     "   4:\n      min: -172\n   5:\n      max: 172\n")
+    radio = settings / "RADIO" / "radio.yml"
+    text = re.sub(r"^ppmunit:[^\n]*\n", "", radio.read_text(), flags=re.M)
+    radio.write_text(text.rstrip() + "\nppmunit: 0\n")
+
+
+def verify_channel_readouts(sim, capture=lambda name: None):
+    def region(frame, x, y, width, height):
+        return b"".join(frame[2 * (row * 320 + x):2 * (row * 320 + x + width)]
+                        for row in range(y, y + height))
+
+    def visible_values(frame, x, y, width):
+        values = [region(frame, x, y + 19 * row, width, 15) for row in range(6)]
+        if len(set(values)) != 6 or any(len(set(struct.iter_unpack("<H", value))) < 3
+                                       for value in values):
+            raise AssertionError("The live column did not show six distinct channel values")
+
+    sim.open_setup("outputs")
+    symbols = subprocess.check_output(["nm", "-S", str(sim.binary)], text=True)
+    outputs = int(re.search(r"^([0-9a-f]+)\s+[0-9a-f]+ B channelOutputs$", symbols, re.M)[1], 16)
+    with open(f"/proc/{sim.process.pid}/mem", "rb", buffering=0) as memory:
+        values = struct.unpack("<6h", os.pread(memory.fileno(), 12, sim.process_base() + outputs))
+    centres = (1500, 1500, 1500, 1537, 1500, 1500)
+    pulses = tuple(centre + int(value / 2) for centre, value in zip(centres, values))
+    assert pulses == (988, 1500, 2012, 1025, 900, 2100), (values, pulses)
+    visible_values(sim.screen(), 260, 49, 45)
+    capture("Outputs-Microseconds")
+
+    sim.focus_system_entry(3, 0)
+    sim.keys("Return", "Right")
+    visible_values(sim.screen(), 259, 49, 43)
+    capture("Channels-Microseconds")
+
+    sim.open_setup("mixes")
+    sim.focus_list_row(2)
+    standard = sim.screen()
+    sim.focus_list_row(5)
+    extended = sim.screen()
+    if region(standard, 198, 52, 107, 121) != region(extended, 198, 52, 107, 121):
+        raise AssertionError("Changing output limits modified two identical MAX response curves")
+    readout = region(extended, 215, 221, 92, 15)
+    if len(set(struct.iter_unpack("<H", readout))) < 3 or readout == region(standard, 215, 221, 92, 15):
+        raise AssertionError("The mixer footer did not report the different post-limit output values")
+    capture("Mixer-Extended-Microseconds")
+    print("Channel readouts: 988/1500/2012 µs, reverse with centre offset, 900/2100 µs limits and mixer footer passed",
+          flush=True)
+
+
 def verify_fusion_mixer_group(sim, capture=lambda name: None):
     symbols = subprocess.check_output(["nm", "-S", str(sim.binary)], text=True)
     base = sim.process_base()
@@ -484,6 +545,16 @@ def verify_fusion_mixer_group(sim, capture=lambda name: None):
     def pixel(frame, x, y):
         start = 2 * (y * 320 + x)
         return frame[start:start + 2]
+
+    def weight_ink(frame, row):
+        top = 50 + row * 21
+        return sum(pixel(frame, x, y) != pixel(frame, 159, y)
+                   for x in range(120, 158) for y in range(top + 2, top + 16))
+
+    def row_labels(frame, row):
+        top = 50 + row * 21
+        return b"".join(frame[2 * (y * 320 + 15):2 * (y * 320 + 119)]
+                        for y in range(top + 2, top + 16))
 
     def plot(frame):
         return b"".join(frame[2 * (y * 320 + 168):2 * (y * 320 + 312)] for y in range(32, 193))
@@ -521,6 +592,12 @@ def verify_fusion_mixer_group(sim, capture=lambda name: None):
             raise AssertionError("The group graph fixture did not deactivate the MAX line")
         frame = sim.screen()
         live_point(frame, switched, 1024)
+        if weight_ink(second, 1) <= weight_ink(frame, 1):
+            raise AssertionError("The active weight did not return from bold to normal with focus held")
+        if row_labels(second, 1) != row_labels(frame, 1):
+            raise AssertionError("The channel or source lettering changed when only the weight should")
+        if weight_ink(second, 0) != weight_ink(frame, 0):
+            raise AssertionError("Switching the MAX row altered its always-active sibling's weight")
         if pixel(frame, 225, history_y) != accent:
             raise AssertionError("The group graph did not retain the pre-switch history")
         capture("Mixer-Group-Switch-Live")
@@ -538,7 +615,7 @@ def verify_fusion_mixer_group(sim, capture=lambda name: None):
     sim.keys("Down")
     if plot(sim.screen()) == plot(first):
         raise AssertionError("A single mix retained the previous group's history")
-    print("Fusion Mixes: shared channel trace, active switch, live pre-limit sum and single-line return passed",
+    print("Fusion Mixes: shared channel trace, weight-only emphasis, pre-limit sum and single-line return passed",
           flush=True)
 
 
@@ -1931,6 +2008,163 @@ def verify_flight_batteries(sim, capture=lambda name: None):
           flush=True)
 
 
+def set_flight_attitude_fixture(settings):
+    model = current_model(settings)
+    text = re.sub(r"^checksum:[^\n]*\n", "", model.read_text(), count=1, flags=re.M)
+    text = re.sub(r"^telemetrySensors:[^\n]*\n(?:[ \t]+[^\n]*\n)*", "", text, flags=re.M)
+    sensors = """
+telemetrySensors:
+   0:
+      id1:
+         id: 30
+      id2:
+         instance: 1
+      label: "Roll"
+      type: TYPE_CUSTOM
+      unit: 20
+      prec: 1
+   1:
+      id1:
+         id: 30
+      id2:
+         instance: 0
+      label: "Ptch"
+      type: TYPE_CUSTOM
+      unit: 21
+      prec: 3
+   2:
+      id1:
+         id: 30
+      id2:
+         instance: 0
+      label: "Yaw"
+      type: TYPE_CUSTOM
+      unit: 21
+      prec: 3
+"""
+    for index, (label, unit) in enumerate(
+            (("FM", 42), ("RQly", 13), ("1RSS", 29), ("2RSS", 29),
+             ("RSNR", 17), ("TPWR", 16), ("VChn", 0), ("VFrq", 0), ("VBan", 42)), 3):
+        sensors += (f'   {index}:\n      id1:\n         id: {index + 100}\n'
+                    f'      id2:\n         instance: 0\n      label: "{label}"\n'
+                    f'      type: TYPE_CUSTOM\n      unit: {unit}\n      prec: 0\n')
+    model.write_text(text.rstrip() + "\n" + sensors)
+
+
+def verify_flight_attitude(sim, capture=lambda name: None):
+    symbols = subprocess.check_output(["nm", "-S", str(sim.binary)], text=True)
+    address, size = re.search(r"^([0-9a-f]+)\s+([0-9a-f]+) B telemetryItems$", symbols, re.M).groups()
+    streaming = re.search(r"^([0-9a-f]+)\s+0*1 B telemetryStreaming$", symbols, re.M)[1]
+    process_base = sim.process_base()
+    base = process_base + int(address, 16)
+    streaming_address = process_base + int(streaming, 16)
+    stride = int(size, 16) // 99
+    cx, cy = 181, 98
+
+    def sensor_frame(roll, pitch, yaw=-35, timeout=125):
+        with open(f"/proc/{sim.process.pid}/mem", "r+b", buffering=0) as memory:
+            os.pwrite(memory.fileno(), bytes([255]), streaming_address)
+            readings = (round(roll * 10), round(math.radians(pitch) * 1000),
+                        round(math.radians(yaw) * 1000))
+            for index, value in enumerate(readings):
+                os.pwrite(memory.fileno(), struct.pack("<iiib", value, value, value, timeout),
+                          base + index * stride)
+        time.sleep(0.30)
+        return sim.screen()
+
+    def pixel(frame, x, y):
+        return struct.unpack_from("<H", frame, 2 * (y * 320 + x))[0]
+
+    def surface(frame, x, y):
+        rgb565 = pixel(frame, x, y)
+        red = (rgb565 >> 11) * 255 // 31
+        green = ((rgb565 >> 5) & 63) * 255 // 63
+        blue = (rgb565 & 31) * 255 // 31
+        if blue > green + 6 and green > red:
+            return "sky"
+        if green > blue + 6 and blue > red:
+            return "ground"
+        return "panel"
+
+    def region(frame, x, y, width, height):
+        return b"".join(frame[2 * (row * 320 + x):2 * (row * 320 + x + width)]
+                        for row in range(y, y + height))
+
+    sim.focus_system_entry(3, 0)
+    sim.keys("Return")
+    unavailable = sim.screen()
+    flat = sensor_frame(0, 0)
+    capture("Flight-Attitude-Level")
+    reticle = pixel(flat, cx - 15, cy)
+    if surface(flat, 121, 82) != "sky" or surface(flat, 121, 140) != "ground":
+        raise AssertionError("Level attitude did not show distinct sky and ground")
+    if pixel(flat, 121, 61) == pixel(flat, 121, 91):
+        raise AssertionError("The sky lost its horizon-relative shading")
+    if region(unavailable, 14, 186, 79, 16) != region(flat, 14, 186, 79, 16):
+        raise AssertionError("Attitude telemetry changed the fallback flight mode")
+    if region(flat, 200, 39, 49, 13) == region(unavailable, 200, 39, 49, 13):
+        raise AssertionError("The live yaw readout did not appear")
+    turned = sensor_frame(0, 0, yaw=145)
+    if region(turned, 200, 39, 49, 13) == region(flat, 200, 39, 49, 13):
+        raise AssertionError("The yaw readout did not follow new telemetry")
+
+    for roll, pitch in ((45, 18), (-45, -18), (90, 12), (-90, -12), (180, 0)):
+        frame = sensor_frame(roll, pitch)
+        if roll == 45:
+            capture("Flight-Attitude-Roll-And-Pitch")
+        if roll == 180:
+            capture("Flight-Attitude-Inverted")
+        if pixel(frame, cx - 15, cy) != reticle:
+            raise AssertionError(f"The aircraft reference moved at roll={roll}, pitch={pitch}")
+        bank = -math.radians(roll)
+        offset = -2 * pitch
+
+        def at(along, normal):
+            return (round(cx + along * math.cos(bank) - normal * math.sin(bank)),
+                    round(cy + along * math.sin(bank) + normal * math.cos(bank)))
+
+        along = 20 if abs(roll) == 45 else 35
+        for across in (-along, along):
+            if (surface(frame, *at(across, offset - 3)) != "sky" or
+                    surface(frame, *at(across, offset + 3)) != "ground"):
+                raise AssertionError(f"Horizon and background disagree at roll={roll}, pitch={pitch}")
+            for step in range(-2, 3):
+                x, y = at(across, offset + step)
+                if y != cy and surface(frame, x, y) == "panel":
+                    raise AssertionError(f"Gap in the horizon at roll={roll}, pitch={pitch}")
+        if roll == 45 and (region(frame, 140, 147, 36, 16) == region(flat, 140, 147, 36, 16) or
+                           region(frame, 215, 147, 34, 16) == region(flat, 215, 147, 34, 16)):
+            raise AssertionError("The roll and pitch readouts did not follow the combined movement")
+
+    for pitch, background in ((-60, "sky"), (60, "ground")):
+        steep = sensor_frame(0, pitch)
+        if surface(steep, 121, 139) != background or pixel(steep, cx - 15, cy) != reticle:
+            raise AssertionError(f"Incorrect attitude instrument at pitch={pitch}")
+    stale = sensor_frame(0, 0, timeout=-1)
+    if region(stale, 110, 39, 141, 122) != region(unavailable, 110, 39, 141, 122):
+        raise AssertionError("The attitude panel retained stale telemetry")
+    attitude = sensor_frame(-20, -8, 145)
+    with open(f"/proc/{sim.process.pid}/mem", "r+b", buffering=0) as memory:
+        os.pwrite(memory.fileno(), bytes([255]), streaming_address)
+        for index, value in enumerate((b"ANGLE*", 96, 91, 83, 7, 100, 5, 5806, b"Race"), 3):
+            if isinstance(value, bytes):
+                item = struct.pack("<iiib3x16s", 0, 0, 0, 125, value)
+            else:
+                item = struct.pack("<iiib", value, value, value, 125)
+            os.pwrite(memory.fileno(), item, base + index * stride)
+    time.sleep(0.30)
+    linked = sim.screen()
+    for caption, bounds in (("FC flight mode", (14, 186, 79, 16)),
+                            ("Link details", (14, 115, 79, 44)),
+                            ("Analog VTX", (14, 203, 79, 28))):
+        if region(linked, *bounds) == region(attitude, *bounds):
+            raise AssertionError(f"{caption} did not reflect live telemetry")
+    capture("Flight-Link-Mode-And-VTX")
+    print("Flight attitude: fixed reticle, live roll/pitch/yaw, vertical, inverted, steep pitch and stale telemetry passed",
+          flush=True)
+    print("Flight dashboard: fallback phase, FC mode, link metrics and analog video telemetry passed", flush=True)
+
+
 def verify_dashboard_header(sim, capture=lambda name: None):
     palette = sim.settings / "THEMES" / "v12-palette.txt"
 
@@ -3231,7 +3465,9 @@ def main():
     modes.add_argument("--appearance-range", action="store_true", help="verify full Appearance color ranges")
     modes.add_argument("--mixer-preview", action="store_true", help="verify the Fusion mixer list and preview")
     modes.add_argument("--mixer-group", action="store_true", help="verify the live sum of grouped mixer lines")
+    modes.add_argument("--channel-readouts", action="store_true", help="verify pulse widths on Outputs, Channels and Mixer")
     modes.add_argument("--flight-batteries", action="store_true", help="verify independent flight and radio battery readings")
+    modes.add_argument("--flight-attitude", action="store_true", help="verify the live artificial horizon")
     modes.add_argument("--splash-picker", action="store_true", help="verify SD image selection and boot display")
     modes.add_argument("--designs", action="store_true", help="exercise the alternative layout paths")
     modes.add_argument("--layout-upgrade", action="store_true", help="verify the default layout and SD card migration")
@@ -3250,7 +3486,9 @@ def main():
             return
         sim = Simulator(binary, root, settings)
         fusion_test = (args.appearance_range or args.radio_clock or args.model_navigation or args.model_library or
-                       args.mixer_preview or args.mixer_group or args.flight_batteries or args.splash_picker or
+                       args.mixer_preview or args.mixer_group or args.channel_readouts or
+                       args.flight_batteries or args.flight_attitude or
+                       args.splash_picker or
                        args.color_picker or args.curve_editor or args.aux_gps or args.list_wrap or
                        args.flight_gvars or args.parity_routes or args.trim_latch or args.control_selection)
         theme = "fusion" if fusion_test else args.detail_theme or args.navigation_theme or "native"
@@ -3274,8 +3512,12 @@ def main():
             set_mixer_preview_fixture(settings)
         if args.mixer_group:
             set_mixer_group_fixture(settings)
+        if args.channel_readouts:
+            set_channel_readouts_fixture(settings)
         if args.flight_batteries:
             set_flight_batteries_fixture(settings)
+        if args.flight_attitude:
+            set_flight_attitude_fixture(settings)
         if args.splash_picker:
             set_splash_fixture(settings)
         if args.appearance_range:
@@ -3314,10 +3556,18 @@ def main():
                 time.sleep(11)
                 sim.keys("Escape", "Escape", "Escape")
                 verify_fusion_mixer_group(sim)
+            elif args.channel_readouts:
+                time.sleep(13)
+                sim.keys("Escape", "Escape", "Escape")
+                verify_channel_readouts(sim)
             elif args.flight_batteries:
                 time.sleep(13)
                 sim.keys("Escape", "Escape", "Escape")
                 verify_flight_batteries(sim)
+            elif args.flight_attitude:
+                time.sleep(13)
+                sim.keys("Escape", "Escape", "Escape")
+                verify_flight_attitude(sim)
             elif args.model_library:
                 time.sleep(13)
                 sim.keys("Escape", "Escape", "Escape")

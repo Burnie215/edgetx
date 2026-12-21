@@ -56,7 +56,8 @@ struct DesignLibrary {
 
 struct DesignMixRow {
   int number = 0, mappings = 0;
-  bool focused = false, picked = false, isAction = false, groupStart = false, groupEnd = false;
+  bool focused = false, active = false, picked = false, isAction = false;
+  bool groupStart = false, groupEnd = false;
   int placement = 0;
   std::string channel, source, weight, offset, curve, name, sw, modes, output, mixed;
 };
@@ -70,6 +71,7 @@ struct DesignMixer {
   std::array<int, mixPlotPoints> samples{};
   std::optional<int> input;
   std::string channel, name, source, weight, offset, sw, curve, modes, status;
+  std::string outputMicroseconds;
   std::string help, action, fieldLabel;
   std::string listPosition;
   SectionTabs sections;

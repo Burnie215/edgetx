@@ -100,6 +100,9 @@ class DesignCanvas
   void arc(int x, int y, int radius, int first, int last, lv_color_t color, int width = 1);
   void text(int x, int y, int width, const std::string& value, lv_color_t color,
             DesignFont font = DesignFont::Label, lv_text_align_t align = LV_TEXT_ALIGN_LEFT);
+  void rowText(int x, int y, int width, const std::string& value, lv_color_t color,
+               bool active, DesignFont font = DesignFont::Label,
+               lv_text_align_t align = LV_TEXT_ALIGN_LEFT);
   void icon(DesignIcon glyph, int x, int y, lv_color_t color);
   void frame(DesignBox box, bool active = false);
   void focus(DesignBox box);

@@ -63,6 +63,28 @@ std::optional<Sensor> reading(const char* label)
   return {};
 }
 
+std::string textReading(const char* label)
+{
+  for (int i = 0; i < MAX_TELEMETRY_SENSORS; ++i) {
+    const auto& sensor = g_model.telemetrySensors[i];
+    if (sensor.unit != UNIT_TEXT || strncasecmp(label, sensor.label, TELEM_LABEL_LEN) != 0 ||
+        !received(i))
+      continue;
+    const auto& item = telemetryItems[i];
+    std::string text(item.text, strnlen(item.text, sizeof(item.text)));
+    const auto first = text.find_first_not_of(' ');
+    if (first != std::string::npos) return text.substr(first, text.find_last_not_of(' ') - first + 1);
+  }
+  return {};
+}
+
+std::optional<int> integerReading(const char* label, uint8_t unit)
+{
+  const auto sensor = reading(label);
+  if (!sensor || sensor->unit != unit) return {};
+  return std::lround(sensor->decimal());
+}
+
 std::optional<int> heightMetres()
 {
   for (const auto* name : {STR_SENSOR_GPSALT, STR_SENSOR_ALT}) {
@@ -163,6 +185,8 @@ struct FlightData {
   std::string timer = "--:--", timerName = "TIMER", mode;
   std::string radio = "NO LINK", gps = "NO GPS";
   std::optional<int> timerProgress, percent, speed, height, signal;
+  std::optional<int> linkQuality, rssi, snr;
+  std::string rfPower, videoLabel, videoValue;
   std::optional<DesignPosition> gpsPosition;
   int tx = 0;
   std::optional<int> txLevel, txWarning;
@@ -170,11 +194,16 @@ struct FlightData {
   Pack battery;
 };
 
-FlightData readFlight()
+FlightData readFlight(std::optional<VideoChannel> video)
 {
   FlightData data;
-  char mode[LEN_FLIGHT_MODE_NAME + 8]{};
-  data.mode = getFlightModeString(mode, getFlightMode());
+  const int phase = getFlightMode();
+  const auto& phaseData = g_model.flightModeData[phase];
+  data.mode = textReading(STR_SENSOR_FLIGHT_MODE);
+  if (data.mode.empty()) {
+    data.mode.assign(phaseData.name, strnlen(phaseData.name, LEN_FLIGHT_MODE_NAME));
+    if (data.mode.empty()) data.mode = "FM" + std::to_string(phase);
+  }
   for (int i = 0; i < TIMERS; ++i) {
     const auto& timer = g_model.timers[i];
     if (!timer.mode) continue;
@@ -190,6 +219,36 @@ FlightData readFlight()
     data.signal = TELEMETRY_RSSI();
     if (stat->max > 0) data.percent = std::clamp(100 * *data.signal / stat->max, 0, 100);
     data.radio = std::to_string(*data.signal) + stat->unit;
+    data.linkQuality = integerReading(STR_SENSOR_RX_QUALITY, UNIT_PERCENT);
+    if (!data.linkQuality && strcmp(stat->unit, "%") == 0) data.linkQuality = data.signal;
+    for (const auto* label : {STR_SENSOR_RX_RSSI1, STR_SENSOR_RX_RSSI2}) {
+      const auto antenna = integerReading(label, UNIT_DBM);
+      if (antenna && *antenna && *antenna >= -160 && *antenna <= 160) {
+        const int strength = -std::abs(*antenna);
+        if (!data.rssi || strength > *data.rssi) data.rssi = strength;
+      }
+    }
+    data.snr = integerReading(STR_SENSOR_RX_SNR, UNIT_DB);
+    if (const auto power = reading(STR_SENSOR_TX_POWER)) {
+      if (power->unit == UNIT_MILLIWATTS || power->unit == UNIT_DBM)
+        data.rfPower = std::to_string(int(std::lround(power->decimal()))) +
+                       (power->unit == UNIT_MILLIWATTS ? " mW" : " dBm");
+    }
+    if (video) {
+      data.videoLabel = video->band ? "VTX B" + std::to_string(video->band) : "VTX";
+      if (video->channel) data.videoLabel += " CH" + std::to_string(video->channel);
+      if (video->frequency) data.videoValue = std::to_string(video->frequency) + " MHz";
+    } else {
+      const auto channel = integerReading(STR_SENSOR_VTX_CHAN, UNIT_RAW);
+      const auto frequency = integerReading(STR_SENSOR_VTX_FREQ, UNIT_RAW);
+      if ((channel && *channel > 0) || (frequency && *frequency > 0)) {
+        data.videoLabel = "VTX";
+        const auto band = textReading(STR_SENSOR_VTX_BAND);
+        if (!band.empty()) data.videoLabel += " " + band;
+        if (channel && *channel > 0) data.videoLabel += " CH" + std::to_string(*channel);
+        if (frequency && *frequency > 0) data.videoValue = std::to_string(*frequency) + " MHz";
+      }
+    }
   }
   data.gpsPosition = position();
   if (data.gpsPosition) {
@@ -281,55 +340,130 @@ void dial(DesignCanvas& ui, int x, int y, int radius, const std::string& label,
   if (progress) ui.text(x - 24, y + 23, 48, unit(progress, "%"), ui.muted, DesignFont::Small, center);
 }
 
-void horizon(DesignCanvas& ui, DesignBox box, lv_opa_t shade = LV_OPA_TRANSP)
+struct Attitude {
+  std::optional<double> roll, pitch;
+};
+
+Attitude readAttitude()
 {
-  const auto roll = angle(STR_SENSOR_ROLL);
-  const auto pitch = angle(STR_SENSOR_PITCH);
+  return {angle(STR_SENSOR_ROLL), angle(STR_SENSOR_PITCH)};
+}
+
+enum class HorizonStyle { PitchLadder, ReferenceLine };
+
+void fillShadedHorizon(DesignCanvas& ui, DesignBox field, double sn, double cs, double pitchOffset,
+                       lv_color_t sky, lv_color_t ground)
+{
+  // Shade by distance from the horizon, so the lit edges rotate with the scene.
+  constexpr std::array<int, 7> boundaries{-56, -34, -16, 0, 14, 30, 52};
+  const auto shade = [](lv_color_t color, int amount) {
+    return lv_color_mix(amount < 0 ? lv_color_black() : lv_color_white(), color, std::abs(amount));
+  };
+  const std::array<lv_color_t, 8> colors{
+      shade(sky, -62), shade(sky, -26), shade(sky, 5), shade(sky, 42),
+      shade(ground, 37), shade(ground, 3), shade(ground, -26), shade(ground, -67)};
+  const int end = field.right() + 1;
+  for (int y = field.y; y <= field.bottom(); ++y) {
+    const double height = (y - (field.y + field.h / 2)) * cs - pitchOffset;
+    if (std::abs(sn) < .001) {
+      const auto band = std::upper_bound(boundaries.begin(), boundaries.end(), height);
+      ui.fill({field.x, y, field.w, 1}, colors[band - boundaries.begin()]);
+      continue;
+    }
+    int from = field.x;
+    const int direction = sn > 0 ? -1 : 1;
+    int color = sn > 0 ? int(boundaries.size()) : 0;
+    for (size_t i = 0; i < boundaries.size(); ++i, color += direction) {
+      const int threshold = sn > 0 ? boundaries[color - 1] : boundaries[color];
+      const double boundary = field.center() + (height - threshold) / sn;
+      const double firstRight = sn > 0 ? std::floor(boundary) + 1 : std::ceil(boundary);
+      const int to = int(std::clamp(firstRight, double(field.x), double(end)));
+      ui.fill({from, y, to - from, 1}, colors[color]);
+      from = to;
+      if (from == end) break;
+    }
+    if (from < end) ui.fill({from, y, end - from, 1}, colors[color]);
+  }
+}
+
+void horizon(DesignCanvas& ui, DesignBox box, const Attitude& attitude,
+             HorizonStyle style = HorizonStyle::PitchLadder)
+{
+  const bool ladder = style == HorizonStyle::PitchLadder;
+  const bool available = attitude.roll && attitude.pitch;
   const int cx = box.center(), cy = box.y + box.h / 2;
-  if (!roll || !pitch) {
-    ui.line(box.x + 7, cy, box.right() - 7, cy, ui.rule);
+  const int left = box.x + 5, edge = box.right() - 5;
+  const DesignBox field{left, box.y + 5, box.w - 10, box.h - 10};
+  const auto shade = !ladder && !theme.light ? LV_OPA_30 : LV_OPA_TRANSP;
+  const auto sky = lv_color_mix(lv_color_black(), ladder ? lv_color_make(35, 92, 142) :
+                               lv_color_make(34, 84, 125), shade);
+  const auto ground = lv_color_mix(lv_color_black(), ladder ? lv_color_make(111, 73, 41) :
+                                  lv_color_make(54, 100, 79), shade);
+  if (!available) {
+    if (ladder) ui.line(left + 2, cy, edge - 2, cy, ui.rule);
     ui.text(box.x + 3, cy + 14, box.w - 6, "NO ATTITUDE", ui.muted, DesignFont::Small, center);
   } else {
-    const double bank = *roll * degreesToRadians;
+    // Betaflight reports positive pitch for nose-down. The horizon moves
+    // opposite to the aircraft's roll and pitch.
+    const double bank = -*attitude.roll * degreesToRadians;
     const double sn = std::sin(bank), cs = std::cos(bank);
-    const double offset = std::clamp(*pitch, -60.0, 60.0) * (box.h - 14) / 100.0;
-    const int left = box.x + 5, edge = box.right() - 5;
-    const auto sky = lv_color_mix(lv_color_black(), lv_color_make(35, 92, 142), shade);
-    const auto ground = lv_color_mix(lv_color_black(), lv_color_make(111, 73, 41), shade);
-    for (int y = box.y + 5; y <= box.bottom() - 5; ++y) {
-      const double vertical = y - cy;
-      if (std::abs(sn) < .001) {
-        ui.line(left, y, edge, y, vertical * cs < offset ? sky : ground);
-      } else {
-        const int boundary = int(std::clamp(cx + (vertical * cs - offset) / sn,
-                                            double(left), double(edge)));
-        ui.line(left, y, boundary, y, sn > 0 ? ground : sky);
-        ui.line(boundary, y, edge, y, sn > 0 ? sky : ground);
+    constexpr double pixelsPerDegree = 2.0;
+    const double pitchDegrees = std::clamp(-*attitude.pitch, -90.0, 90.0);
+    const double offset = pitchDegrees * pixelsPerDegree;
+    const int top = box.y + 5, bottom = box.bottom() - 5;
+    if (ladder) {
+      for (int y = top; y <= bottom; ++y) {
+        const double distance = (y - cy) * cs - offset;
+        if (std::abs(sn) < .001) {
+          ui.fill({left, y, edge - left + 1, 1}, distance < 0 ? sky : ground);
+        } else {
+          const double boundary = cx + distance / sn;
+          const double firstRight = sn > 0 ? std::floor(boundary) + 1 : std::ceil(boundary);
+          const int split = int(std::clamp(firstRight, double(left), double(edge + 1)));
+          ui.fill({left, y, split - left, 1}, sn > 0 ? ground : sky);
+          ui.fill({split, y, edge - split + 1, 1}, sn > 0 ? sky : ground);
+        }
       }
-    }
-    const auto inside = [&](int x, int y) {
-      return x >= left && x <= edge && y >= box.y + 5 && y <= box.bottom() - 5;
-    };
-    for (int degrees : {-30, -20, -10, 0, 10, 20, 30}) {
-      const double vertical = offset - degrees * 2.0;
-      const int width = degrees == 0 ? 44 : degrees % 20 == 0 ? 24 : 15;
-      const auto px = [&](int x) { return cx + int(x * cs + vertical * sn); };
-      const auto py = [&](int x) { return cy + int(x * sn + vertical * cs); };
-      int first = -width, last = width;
-      while (first < last && !inside(px(first), py(first))) ++first;
-      while (last > first && !inside(px(last), py(last))) --last;
-      if (last > first) {
-        ui.line(px(first), py(first), px(last), py(last), ui.ink);
-        const int endX = px(last) + 3, endY = py(last) - 5;
-        if (degrees != 0 && endX + 16 <= edge && inside(endX, endY))
-          ui.text(endX, endY, 16, std::to_string(std::abs(degrees)), ui.ink, DesignFont::Small);
+      const auto inside = [&](int x, int y) {
+        return x >= left && x <= edge && y >= top && y <= bottom;
+      };
+      for (int degrees = -90; degrees <= 90; degrees += 10) {
+        const double vertical = (pitchDegrees - degrees) * pixelsPerDegree;
+        const int width = degrees == 0 ? 44 : degrees % 20 == 0 ? 24 : 15;
+        const auto px = [&](int x) { return cx + int(std::lround(x * cs - vertical * sn)); };
+        const auto py = [&](int x) { return cy + int(std::lround(x * sn + vertical * cs)); };
+        int first = -width, last = width;
+        while (first < last && !inside(px(first), py(first))) ++first;
+        while (last > first && !inside(px(last), py(last))) --last;
+        if (last > first) {
+          ui.line(px(first), py(first), px(last), py(last), ui.ink);
+          const int labelX = px(width + 12) - 8, labelY = py(width + 12) - 5;
+          if (degrees != 0 && inside(labelX, labelY) && inside(labelX + 15, labelY + 10))
+            ui.text(labelX, labelY, 16, std::to_string(std::abs(degrees)), ui.ink, DesignFont::Small, center);
+        }
       }
+    } else {
+      fillShadedHorizon(ui, field, sn, cs, offset, sky, ground);
     }
   }
-  ui.line(cx - 28, cy, cx - 9, cy, ui.warning);
-  ui.line(cx + 9, cy, cx + 28, cy, ui.warning);
-  ui.line(cx - 9, cy, cx, cy + 4, ui.warning);
-  ui.line(cx, cy + 4, cx + 9, cy, ui.warning);
+  if (!ladder) {
+    const auto edgeShadow = lv_color_mix(lv_color_black(), theme.panel(), LV_OPA_60);
+    const auto edgeLight = lv_color_mix(lv_color_white(), theme.panel(), LV_OPA_20);
+    ui.line(left - 1, field.y - 1, edge + 1, field.y - 1, edgeShadow);
+    ui.line(left - 1, field.y, left - 1, field.bottom(), edgeShadow);
+    ui.line(left - 1, field.bottom() + 1, edge + 1, field.bottom() + 1, edgeLight);
+    ui.line(edge + 1, field.y, edge + 1, field.bottom(), edgeLight);
+    const auto reference = available ? lv_color_make(189, 205, 213) : ui.rule;
+    paintDash(ui, left + 3, cy, cx - 22, cy, reference);
+    paintDash(ui, cx + 22, cy, edge - 3, cy, reference);
+  }
+  const int wing = ladder ? 28 : 18;
+  const auto marker = ladder || !available ? ui.warning :
+                      Theme::readableAccent(ui.accent, ground);
+  ui.line(cx - wing, cy, cx - 9, cy, marker);
+  ui.line(cx + 9, cy, cx + wing, cy, marker);
+  ui.line(cx - 9, cy, cx, cy + 4, marker);
+  ui.line(cx, cy + 4, cx + 9, cy, marker);
 }
 
 bool timeGap(uint32_t next, uint32_t previous)
@@ -579,7 +713,7 @@ void vector(DesignCanvas& ui, const FlightData& data)
 
   const DesignBox attitude{57, 39, 201, 149};
   ui.frame(attitude);
-  horizon(ui, attitude);
+  horizon(ui, attitude, readAttitude());
   ui.line(153, 44, 159, 51, ui.ink);
   ui.line(159, 51, 165, 44, ui.ink);
   ui.line(130, 45, 133, 50, ui.ink);
@@ -742,14 +876,41 @@ void fusion(DesignCanvas& ui, const FlightData& data, const std::string& model)
   if (data.timerProgress) ui.gauge({14, 89, 79, 3}, data.timerProgress, false, ui.accent);
 
   frame({8, 101, 91, 63});
-  ui.text(14, 109, 48, "LINK", labelInk, DesignFont::Small);
-  radioBars(ui, {58, 111, 35, 15}, data.percent);
-  ui.text(14, 135, 79, data.radio, data.signal ? ui.accent : labelInk, DesignFont::Label);
+  ui.text(14, 104, 48, "LINK", labelInk, DesignFont::Small);
+  radioBars(ui, {65, 106, 28, 8}, data.linkQuality ? data.linkQuality : data.percent);
+  if (data.signal) {
+    const auto metric = [&](int y, const char* title, const std::string& value) {
+      ui.text(14, y, 29, title, labelInk, DesignFont::Small);
+      ui.text(44, y, 49, value, ui.ink, DesignFont::Small, right);
+    };
+    if (data.linkQuality) metric(115, "LQ", unit(data.linkQuality, "%"));
+    if (data.rssi) metric(126, "RSSI", unit(data.rssi, " dBm"));
+    else if (!data.linkQuality) metric(126, "RSSI", data.radio);
+    if (data.snr) metric(137, "SNR", unit(data.snr, " dB"));
+    if (!data.rfPower.empty()) metric(148, "TX", data.rfPower);
+  } else {
+    ui.text(14, 128, 79, data.radio, labelInk, DesignFont::Label);
+  }
 
   const DesignBox attitude{104, 35, 154, 129};
   frame(attitude);
-  horizon(ui, attitude, theme.light ? LV_OPA_TRANSP : LV_OPA_30);
-  ui.text(112, 42, 136, "ATTITUDE", ui.muted, DesignFont::Small);
+  const auto orientation = readAttitude();
+  horizon(ui, {108, 49, 146, 99}, orientation, HorizonStyle::ReferenceLine);
+  ui.text(112, 40, 78, "ATTITUDE", labelInk, DesignFont::Small);
+  if (const auto yaw = angle(STR_SENSOR_YAW)) {
+    const int degrees = (int(std::lround(*yaw)) % 360 + 360) % 360;
+    ui.text(180, 40, 69, "YAW " + std::to_string(degrees) + "°", ui.ink, DesignFont::Small, right);
+  }
+  const auto signedAngle = [](std::optional<double> angle) {
+    if (!angle) return std::string("--");
+    const int degrees = std::lround(*angle);
+    return (degrees > 0 ? "+" : "") + std::to_string(degrees) + "°";
+  };
+  ui.line(181, 149, 181, 158, outline);
+  ui.text(112, 149, 28, "ROLL", labelInk, DesignFont::Small);
+  ui.text(140, 147, 36, signedAngle(orientation.roll), ui.ink, DesignFont::Label, right);
+  ui.text(187, 149, 32, "PITCH", labelInk, DesignFont::Small);
+  ui.text(219, 147, 30, signedAngle(orientation.pitch), ui.ink, DesignFont::Label, right);
 
   frame({263, 35, 49, 129});
   ui.text(268, 41, 39, "ALT m", labelInk, DesignFont::Small, center);
@@ -764,9 +925,15 @@ void fusion(DesignCanvas& ui, const FlightData& data, const std::string& model)
 
   frame({8, 169, 91, 65});
   ui.text(14, 174, 79, "MODE", labelInk, DesignFont::Small);
-  ui.text(14, 188, 79, data.mode, ui.accent, DesignFont::Label);
-  if (data.speed) ui.text(14, 203, 79, unit(data.speed, " km/h"), labelInk, DesignFont::Small);
-  ui.text(14, 218, 79, model, labelInk, DesignFont::Small);
+  ui.text(14, 186, 79, data.mode, ui.accent, DesignFont::Label);
+  if (!data.videoLabel.empty()) {
+    ui.line(14, 202, 92, 202, outline);
+    ui.text(14, 204, 79, data.videoLabel, labelInk, DesignFont::Small);
+    ui.text(14, 216, 79, data.videoValue, ui.ink, DesignFont::Label);
+  } else {
+    if (data.speed) ui.text(14, 203, 79, unit(data.speed, " km/h"), labelInk, DesignFont::Small);
+    ui.text(14, 218, 79, model, labelInk, DesignFont::Small);
+  }
 
   frame({104, 169, 208, 65});
   ui.line(208, 175, 208, 227, ui.rule);
@@ -808,9 +975,10 @@ void DesignFlightHistory::sample()
 }
 
 void drawDesignFlight(DesignCanvas& ui, const std::string& model,
-                      const DesignFlightHistory& history, int pages)
+                      const DesignFlightHistory& history, int pages,
+                      std::optional<VideoChannel> video)
 {
-  const auto data = readFlight();
+  const auto data = readFlight(video);
   const bool fusionLayout = ui.style == Design::Fusion;
   const std::string voltage = fusionLayout ? "" : data.tx ? volts(data.tx) : "--";
   pagesFor(ui.style).header(ui, "FLIGHT", voltage, mainViewTabs(pages, 0, fusionLayout));

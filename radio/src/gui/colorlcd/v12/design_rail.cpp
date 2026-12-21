@@ -157,7 +157,7 @@ void graph(DesignCanvas& ui, const DesignMixer& data)
     ui.dot(x, y, 3, ui.ink);
     ui.dot(x, y, 2, ui.accent);
   }
-  ui.text(219, 202, 87, "Input (%)", ui.ink, tiny, center);
+  ui.text(219, 202, 87, "OUT " + data.outputMicroseconds, ui.ink, tiny, center);
 }
 
 void mixer(DesignCanvas& ui, const DesignMixer& data)
@@ -204,7 +204,8 @@ void mixer(DesignCanvas& ui, const DesignMixer& data)
           ui.text(133, y + 3, 13, std::to_string(row.mappings), ui.accent, tiny, center);
         }
         ui.text(153, y + 3, 49, row.source, ui.ink, tiny);
-        ui.text(205, y + 3, 32, data.monitor ? row.mixed : row.weight, ui.accent, tiny);
+        ui.rowText(205, y + 3, 32, data.monitor ? row.mixed : row.weight,
+                   ui.accent, !data.monitor && row.active, tiny);
         ui.text(239, y + 3, 30, data.monitor ? row.output : row.sw, ui.ink, tiny);
         if (!data.monitor) ui.text(273, y + 3, 31, row.curve, ui.muted, tiny, right);
         if (row.picked) ui.dot(91, y + 9, 2, ui.warning);

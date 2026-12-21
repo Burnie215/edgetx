@@ -1078,7 +1078,7 @@ bool V12NativeUI::drawDashboardPage(lv_draw_ctx_t* ctx)
         const int mix = calcRESXto100(ex_chans[index]);
         const int output = calcRESXto100(channelOutputs[index]);
         const auto mixText = v12::channelValueText(index, ex_chans[index]);
-        const auto outputText = v12::channelValueText(index, channelOutputs[index]);
+        const auto outputText = v12::channelMicrosecondsText(index, channelOutputs[index]);
         ui.row(y, selection == index);
         ui.label(17, y + 2, 91, 16, name.c_str(), v12::theme.text());
         ui.signalTrack(112, y + 8, 92, output,
@@ -1087,7 +1087,8 @@ bool V12NativeUI::drawDashboardPage(lv_draw_ctx_t* ctx)
         ui.label(262, y + 2, 42, 16, outputText.c_str(), v12::theme.text(), FONT(XXS), LV_TEXT_ALIGN_RIGHT);
       } else {
         const auto label = "L" + std::to_string(index + 1);
-        ui.checkRow(y, selection == index, label.c_str(), getSwitch(SWSRC_FIRST_LOGICAL_SWITCH + index));
+        const bool active = getSwitch(SWSRC_FIRST_LOGICAL_SWITCH + index);
+        ui.checkRow(y, selection == index, label.c_str(), active, active);
       }
     }
     ui.footer(channels ? "L/R  VIEWS" : "EXIT  BACK", "ROTATE  SCROLL");

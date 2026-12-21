@@ -15,6 +15,7 @@
 #include <cstdlib>
 
 #include "edgetx.h"
+#include "fonts.h"
 #include "hal/adc_driver.h"
 #include "lib_file.h"
 #include "mixer_scheduler.h"
@@ -48,14 +49,16 @@ void tableHeading(v12::Painter& ui, const TableColumn (&columns)[N], int y = 38)
 
 template <size_t N>
 void tableLine(v12::Painter& ui, const TableColumn (&columns)[N],
-               const char* const (&values)[N], int y, bool focused,
+               const char* const (&values)[N], int y, bool focused, int boldColumn = -1,
                int height = v12::ListMetrics::height)
 {
   ui.row(y, focused, 8, 304, height);
   const int textY = y + 3 + (height - v12::ListMetrics::height) / 2;
   for (size_t i = 0; i < N; ++i) {
     const auto ink = focused && i == 0 ? v12::theme.accent() : v12::theme.text();
-    ui.label(columns[i].x, textY, columns[i].width, 14, values[i], ink, FONT(XXS));
+    const bool bold = int(i) == boldColumn && getTextWidth(values[i], 0, FONT(BOLD)) <= columns[i].width;
+    ui.label(columns[i].x, bold ? textY - 1 : textY, columns[i].width, bold ? 16 : 14,
+             values[i], ink, bold ? FONT(BOLD) : FONT(XXS));
   }
 }
 
@@ -201,7 +204,8 @@ int responsePlot(v12::Painter& ui, const LineResponse& response, int at, bool sh
   return calcRESXto100(scale);
 }
 
-void previewMeter(v12::Painter& ui, int y, const char* label, std::optional<int> value)
+void previewMeter(v12::Painter& ui, int y, const char* label, std::optional<int> value,
+                  const char* readout = nullptr)
 {
   ui.label(209, y, 44, 14, label, v12::theme.muted(), FONT(XXS));
   if (value)
@@ -209,7 +213,7 @@ void previewMeter(v12::Painter& ui, int y, const char* label, std::optional<int>
   char text[16];
   if (value) snprintf(text, sizeof(text), "%+d%%", *value);
   else snprintf(text, sizeof(text), "—");
-  ui.label(258, y, 47, 14, text, v12::theme.text(), FONT(XXS), LV_TEXT_ALIGN_RIGHT);
+  ui.label(258, y, 47, 14, readout ? readout : text, v12::theme.text(), FONT(XXS), LV_TEXT_ALIGN_RIGHT);
 }
 
 std::optional<int> failsafeTargetPercent(int channel)
@@ -248,7 +252,8 @@ void linePreview(v12::Painter& ui, const LineResponse& response, mixsrc_t source
   snprintf(label, sizeof(label), response.mix ? "CH%02d" : "I%02d", destination + 1);
   const int output = response.mix ? channelOutputs[destination] :
                                    getValue(MIXSRC_FIRST_INPUT + destination);
-  previewMeter(ui, 184, label, calcRESXto100(output));
+  const auto pulse = response.mix ? v12::channelMicrosecondsText(destination, output) : std::string{};
+  previewMeter(ui, 184, label, calcRESXto100(output), response.mix ? pulse.c_str() : nullptr);
 }
 
 std::string formattedGVar(int index, int value)
@@ -1401,9 +1406,10 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
 
   if (screen == Screen::Outputs) {
     ui.title("OUTPUTS", nullptr);
-    static constexpr TableColumn columns[] = {
+    const auto outputHeading = std::string("OUT ") + STR_US;
+    const TableColumn columns[] = {
         {17, 70, "CHANNEL"}, {89, 42, "MIN"}, {133, 42, "MAX"},
-        {177, 46, "SUBTRIM"}, {260, 46, "VALUE"}};
+        {177, 46, "SUBTRIM"}, {260, 46, outputHeading.c_str()}};
     tableHeading(ui, columns, ui.columnHeadingY());
     ui.label(224, ui.columnHeadingY(), 34, 13, "LIVE", v12::theme.muted(), FONT(XXS));
     for (int i = 0; i < visibleRows(screen); ++i) {
@@ -1417,7 +1423,7 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
       const auto minimum = v12::settingFieldText(v12::modelOutputField(1), index);
       const auto maximum = v12::settingFieldText(v12::modelOutputField(2), index);
       const int percent = calcRESXto100(channelOutputs[index]);
-      const auto live = v12::channelValueText(index, channelOutputs[index]);
+      const auto live = v12::channelMicrosecondsText(index, channelOutputs[index], false);
       const char* values[] = {name, minimum.c_str(), maximum.c_str(), subtrim.c_str(), live.c_str()};
       const int y = ui.tableListY(i);
       tableLine(ui, columns, values, y, index == selection);
@@ -1454,7 +1460,7 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
     ui.label(15, 37, 78, 13, "LIVE / TRAVEL", v12::theme.muted(), FONT(XXS));
     ui.limitTrack(98, 42, 139, g_model.extendedLimits ? LIMIT_EXT_MAX : LIMIT_STD_MAX,
                   low, high, live);
-    const auto liveText = v12::channelValueText(outputIndex, channelOutputs[outputIndex]);
+    const auto liveText = v12::channelMicrosecondsText(outputIndex, channelOutputs[outputIndex]);
     ui.label(243, 36, 61, 14, liveText.c_str(), v12::theme.text(), FONT(XXS), LV_TEXT_ALIGN_RIGHT);
     for (int i = 0; i < visibleRows(screen); ++i) {
       int index = scroll + i;
@@ -1565,7 +1571,8 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
       const char* values[] = {number, source.c_str(), weightText,
                               sw ? getSwitchPositionName(sw) : "-", curveText,
                               monitor ? mixed.c_str() : name.c_str(), monitor ? live.c_str() : phases.c_str()};
-      tableLine(ui, columns, values, y, selection == row);
+      const bool active = input ? isExpoActive(index) : isMixActive(index);
+      tableLine(ui, columns, values, y, selection == row, active ? 2 : -1);
       if (!input && channelSize[channel] > 1) {
         const auto ink = selection == row ? v12::theme.accent() : v12::theme.muted();
         if (i == 0 || index == 0 || mixAddress(index - 1)->destCh != channel) {
@@ -1760,7 +1767,7 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
 
   if (screen == Screen::FlightModes) {
     ui.title("FLIGHT MODES", fusion ? nullptr : "PHASES / ROTARY");
-    static constexpr TableColumn columns[] = {{27, 68, "MODE"}, {98, 36, "SW"},
+    static constexpr TableColumn columns[] = {{27, 28, "MODE"}, {55, 41, ""}, {98, 36, "SW"},
                                               {263, 21, "IN"}, {287, 24, "OUT"}};
     tableHeading(ui, columns, ui.columnHeadingY());
     const int trimCount = std::min<int>(4, keysGetMaxTrims());
@@ -1781,16 +1788,16 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
       char name[LEN_FLIGHT_MODE_NAME + 1];
       memcpy(name, flight.name, LEN_FLIGHT_MODE_NAME);
       name[LEN_FLIGHT_MODE_NAME] = '\0';
-      char label[32];
-      snprintf(label, sizeof(label), "FM%d  %s", index, name);
+      char label[12];
+      snprintf(label, sizeof(label), "FM%d", index);
       const bool active = index == currentPhase;
       const auto seconds = [](unsigned duration) {
         return formatNumberAsString(duration, PREC1);
       };
       const auto fadeIn = seconds(flight.fadeIn), fadeOut = seconds(flight.fadeOut);
-      const char* values[] = {label, index == 0 ? "BASE" : getSwitchPositionName(flight.swtch),
+      const char* values[] = {label, name, index == 0 ? "BASE" : getSwitchPositionName(flight.swtch),
                              fadeIn.c_str(), fadeOut.c_str()};
-      tableLine(ui, columns, values, y, selection == index, flightModeRowHeight);
+      tableLine(ui, columns, values, y, selection == index, active ? 0 : -1, flightModeRowHeight);
       ui.statusDot(16, y + 9, active);
       for (int trim = 0; trim < trimCount; ++trim) {
         const auto mode = flightTrimMode(index, trim);
@@ -2270,9 +2277,21 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
       const auto expression = configured ? v12::logicalExpression(index) : std::string{};
       const auto timing = configured ? v12::logicalTiming(index) : std::string{};
       const char* gate = configured && logic->andsw ? getSwitchPositionName(logic->andsw) : "";
-      const char* values[] = {label, expression.c_str(), gate, timing.c_str(), ""};
+      const auto stickyPrefixLength = lswFamily(logic->func) == LS_FAMILY_STICKY && getLSStickyState(index) ?
+                                      expression.find(' ') : std::string::npos;
+      const bool latched = stickyPrefixLength != std::string::npos;
+      const char* values[] = {label, latched ? "" : expression.c_str(), gate, timing.c_str(), ""};
       const int y = ui.tableListY(i);
-      tableLine(ui, columns, values, y, selection == index);
+      tableLine(ui, columns, values, y, selection == index, active ? 0 : -1);
+      if (latched) {
+        const auto& condition = columns[1];
+        const auto prefix = expression.substr(0, stickyPrefixLength);
+        const int prefixWidth = getTextWidth(prefix.c_str(), 0, FONT(BOLD)) + 1;
+        const int offset = prefixWidth + 4;
+        ui.label(condition.x, y + 2, prefixWidth, 16, prefix.c_str(), v12::theme.text(), FONT(BOLD));
+        ui.label(condition.x + offset, y + 3, condition.width - offset, 14,
+                 expression.c_str() + stickyPrefixLength + 1, v12::theme.text(), FONT(XXS));
+      }
       if (configured) ui.statusDot(296, y + 6, active);
     }
     ui.footer(actionMessage.empty() ? "HOLD ENTER  ACTIONS" :
@@ -2403,10 +2422,10 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
                               !configured ? "" : function == FUNC_SET_TIMER ? "Set timer" : funcGetLabel(function),
                               parameters.c_str(), ""};
       const int y = ui.tableListY(i);
-      tableLine(ui, columns, values, y, selection == index);
+      const bool enabled = configured && CFN_ACTIVE(cfn);
+      const bool active = enabled && context.isFunctionSwitchActive(index);
+      tableLine(ui, columns, values, y, selection == index, active ? 1 : -1);
       if (configured) {
-        const bool enabled = CFN_ACTIVE(cfn);
-        const bool active = enabled && context.isFunctionSwitchActive(index);
         ui.label(columns[4].x, y + 3, columns[4].width, 14,
                  active ? "ON" : enabled ? "WAIT" : "OFF",
                  active ? v12::theme.accent() : v12::theme.muted(), FONT(XXS));

@@ -15,6 +15,7 @@
 #include "ui_components.h"
 #include "design_canvas.h"
 #include "design_cockpit.h"
+#include "flight_vtx.h"
 #include "design_pages.h"
 #include "radio_fields.h"
 #include "model_fields.h"
@@ -742,6 +743,7 @@ class V12NativeUI
   bool paletteSaveError = false;
   v12::DesignSelection design;
   v12::DesignFlightHistory designHistory;
+  v12::FlightVtx flightVtx;
   void performAction();
   void openModels();
   std::vector<SystemEntry> buildSystemEntries(SystemTab tab, bool includeModelNotes = true) const;

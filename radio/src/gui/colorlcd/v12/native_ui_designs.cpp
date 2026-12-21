@@ -262,7 +262,8 @@ bool V12NativeUI::drawDesignPage(lv_draw_ctx_t* ctx)
 
   if (screen == Screen::Home) {
     const auto* model = modelCellManager.getCurrentModel();
-    v12::drawDesignFlight(ui, model ? model->modelName : "NO MODEL", designHistory, mainViewCount());
+    v12::drawDesignFlight(ui, model ? model->modelName : "NO MODEL", designHistory, mainViewCount(),
+                         flightVtx.channel());
     return true;
   }
   if (screen == Screen::ChannelMonitor || screen == Screen::LogicalMonitor) {
@@ -273,10 +274,12 @@ bool V12NativeUI::drawDesignPage(lv_draw_ctx_t* ctx)
         channels ? v12::mainViewTabs(mainViewCount(), mainViewIndex(), fusion) : v12::DesignTabs{});
     const int heading = fusion ? v12::ListMetrics::plainTop : 54;
     ui.text(15, heading, 91, fusion ? "NAME" : channels ? "CHANNEL" : "SWITCH", ui.muted, small);
+    const bool mixMicroseconds = g_eeGeneral.ppmunit == PPM_US;
     if (channels) {
       ui.text(121, heading, 85, "LIVE SIGNAL", ui.muted, small);
-      ui.text(221, heading, 35, "MIX", ui.muted, small, right);
-      ui.text(267, heading, 35, "OUT", ui.muted, small, right);
+      ui.text(216, heading, 40, mixMicroseconds ? std::string("MIX ") + STR_US : "MIX",
+              ui.muted, small, right);
+      ui.text(259, heading, 43, std::string("OUT ") + STR_US, ui.muted, small, right);
     } else if (fusion) {
       ui.text(250, heading, 52, "STATE", ui.muted, small, right);
     }
@@ -292,8 +295,11 @@ bool V12NativeUI::drawDesignPage(lv_draw_ctx_t* ctx)
         const int limit = g_model.extendedLimits ? LIMIT_EXT_PERCENT : LIMIT_STD_PERCENT;
         ui.text(17, y + 3, 96, getSourceString(MIXSRC_FIRST_CH + index), ui.ink);
         channelTrack(ui, 120, y + 9, 94, mix, out, limit);
-        ui.text(216, y + 3, 40, v12::channelValueText(index, ex_chans[index]), ui.muted, fusion ? label : small, right);
-        ui.text(259, y + 3, 43, v12::channelValueText(index, channelOutputs[index]), ui.ink, fusion ? label : small, right);
+        const auto mixed = mixMicroseconds ? v12::channelMicrosecondsText(index, ex_chans[index], false) :
+                                             v12::channelValueText(index, ex_chans[index]);
+        const auto output = v12::channelMicrosecondsText(index, channelOutputs[index], false);
+        ui.text(216, y + 3, 40, mixed, ui.muted, fusion ? label : small, right);
+        ui.text(259, y + 3, 43, output, ui.ink, fusion ? label : small, right);
       } else {
         const bool on = getSwitch(SWSRC_FIRST_LOGICAL_SWITCH + index);
         ui.text(17, y + 3, 92, std::string("L") + std::to_string(index + 1), ui.ink);
@@ -442,6 +448,7 @@ v12::DesignMixRow mixRow(int index, int mappings)
   v12::DesignMixRow result;
   result.number = index + 1;
   result.mappings = mappings;
+  result.active = isMixActive(index);
   result.channel = channelName(channel) + operations[std::min<int>(mix->mltpx, 2)];
   result.source = getSourceString(mix->srcRaw);
   result.weight = v12::mixFieldText(0, index);
@@ -485,6 +492,7 @@ void V12NativeUI::drawDesignMixer(DesignCanvas& ui, bool editor)
     data.offset = row.offset;
     data.sw = row.sw;
     data.modes = row.modes;
+    data.outputMicroseconds = v12::channelMicrosecondsText(channel, channelOutputs[channel]);
     data.hasCurve = editor || ui.style == Design::Atlas || ui.style == Design::Stack ||
                     (ui.style == Design::Fusion && !data.monitor);
     if (data.hasCurve && mappings[channel] > 1) {
@@ -501,7 +509,7 @@ void V12NativeUI::drawDesignMixer(DesignCanvas& ui, bool editor)
       bool valid = true;
       const int input = getValue(mix->srcRaw, &valid);
       if (valid) data.input = input;
-      data.live = isMixActive(index);
+      data.live = row.active;
       data.status = data.live ? "ACTIVE" : "IDLE";
       if (data.hasCurve) data.samples = mixSamples(index);
     }

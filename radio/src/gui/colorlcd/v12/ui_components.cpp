@@ -990,10 +990,11 @@ void Painter::colorRow(int y, bool focused, const char* name, uint32_t rgb)
   label(298, y + 2, 11, 15, ">", theme.accent(), FONT(XS));
 }
 
-void Painter::checkRow(int y, bool focused, const char* name, bool checked)
+void Painter::checkRow(int y, bool focused, const char* name, bool checked, bool active)
 {
   row(y, focused);
-  label(21, y + 2, 242, 15, name, focused ? theme.text() : theme.muted(), FONT(XS));
+  label(21, y + 2, 242, 15, name, active || focused ? theme.text() : theme.muted(),
+        active ? FONT(BOLD) : FONT(XS));
   if (design != Design::Native) detailTab(274, y + 2, 23, 15, checked);
   if (checked) {
     line(280, y + 9, 284, y + 13, theme.accent());

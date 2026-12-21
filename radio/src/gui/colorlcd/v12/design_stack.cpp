@@ -169,7 +169,8 @@ void mixer(DesignCanvas& ui, const DesignMixer& data)
         if (row.mappings > 1)
           ui.text(39, y + 1, 16, std::to_string(row.mappings), ui.accent, tiny);
         ui.text(57, y + 1, 30, row.source, ui.ink, tiny);
-        ui.text(87, y + 1, 29, withoutPercentUnit(data.monitor ? row.mixed : row.weight), ui.accent, tiny);
+        ui.rowText(87, y + 1, 29, withoutPercentUnit(data.monitor ? row.mixed : row.weight),
+                   ui.accent, !data.monitor && row.active, tiny);
         ui.text(117, y + 1, 22, withoutPercentUnit(data.monitor ? row.output : row.offset), ui.ink, tiny);
         if (!data.monitor) ui.text(139, y + 1, 17, row.curve, ui.ink, tiny);
         if (row.picked) ui.dot(11, y + 7, 2, ui.warning);
@@ -180,8 +181,10 @@ void mixer(DesignCanvas& ui, const DesignMixer& data)
   }
   graph(ui, data);
   ui.fill({10, 198, 299, 17}, ui.surface);
-  const std::string values[] = {data.groupSamples ? "" : "IN " + mixInputText(data),
-                                (data.groupSamples ? "MIX " : "OUT ") + signedPercent(data.output),
+  const std::string output = data.hasCurve ? "OUT " + data.outputMicroseconds : "";
+  const std::string values[] = {data.groupSamples ? "MIX " + signedPercent(data.output) :
+                                                    "IN " + mixInputText(data),
+                                output,
                                 "WT " + data.weight, "OFS " + data.offset};
   for (int i = 0; i < 4; ++i) {
     if (i) ui.line(10 + i * 75, 201, 10 + i * 75, 212, ui.rule);

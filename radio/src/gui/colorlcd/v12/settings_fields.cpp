@@ -53,10 +53,16 @@ std::string settingFieldText(const IndexedSettingField& field, int index, std::o
   return formatValue(value, field.minimum, field.suffix, field.choices);
 }
 
+std::string channelMicrosecondsText(int channel, int rawValue, bool withUnit)
+{
+  return formatNumberAsString(PPM_CH_CENTER(channel) + rawValue / 2, 0, 0, "",
+                              withUnit ? STR_US : "");
+}
+
 std::string channelValueText(int channel, int rawValue)
 {
   if (g_eeGeneral.ppmunit == PPM_US)
-    return formatNumberAsString(PPM_CH_CENTER(channel) + rawValue / 2, 0, 0, "", STR_US);
+    return channelMicrosecondsText(channel, rawValue);
   if (g_eeGeneral.ppmunit == PPM_PERCENT_PREC1)
     return formatNumberAsString(calcRESXto1000(rawValue), PREC1, 0, "", "%");
   return formatNumberAsString(calcRESXto100(rawValue), 0, 0, "", "%");

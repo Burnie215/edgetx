@@ -175,7 +175,7 @@ class Painter {
   void valueRow(int y, bool focused, const char* name, const char* value,
                 bool editing = false, bool opensPage = false, int indent = 0);
   void colorRow(int y, bool focused, const char* name, uint32_t rgb);
-  void checkRow(int y, bool focused, const char* name, bool checked);
+  void checkRow(int y, bool focused, const char* name, bool checked, bool active = false);
   void actionRow(int y, bool focused, const char* name,
                  const char* detail = nullptr, bool enabled = true);
   void navigationRow(int y, bool focused, DesignIcon icon, const char* name,

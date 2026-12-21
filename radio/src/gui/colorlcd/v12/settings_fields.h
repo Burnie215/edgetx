@@ -61,6 +61,7 @@ struct IndexedSettingField {
 std::string settingFieldText(const SettingField& field, std::optional<int> draft = {});
 std::string settingFieldText(const IndexedSettingField& field, int index, std::optional<int> draft = {});
 int settingFieldSource(const IndexedSettingField& field, int index);
+std::string channelMicrosecondsText(int channel, int rawValue, bool withUnit = true);
 std::string channelValueText(int channel, int rawValue);
 std::string outputLimitText(int channel, int value);
 

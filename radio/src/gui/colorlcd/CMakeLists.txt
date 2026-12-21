@@ -1,3 +1,4 @@
+# Modified by the V12 Fusion project for release r69 (2026-12-21).
 # Modified by the V12 Fusion project for release r62 (2026-12-21).
 if(HARDWARE_KEYS)
   add_definitions(-DHARDWARE_KEYS)
@@ -120,6 +121,7 @@ if(PCB STREQUAL "V12")
     add_gui_src(v12/native_ui_draw.cpp)
     add_gui_src(v12/design_canvas.cpp)
     add_gui_src(v12/design_cockpit.cpp)
+    add_gui_src(v12/flight_vtx.cpp)
     add_gui_src(v12/design_pages.cpp)
     add_gui_src(v12/design_details.cpp)
     add_gui_src(v12/design_orbit.cpp)

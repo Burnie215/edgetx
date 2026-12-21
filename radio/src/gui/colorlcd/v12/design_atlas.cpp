@@ -147,7 +147,8 @@ void responsePlot(DesignCanvas& ui, const DesignMixer& data)
   constexpr DesignBox bounds{189, 67, 117, 119};
   if (data.groupSamples) {
     paintMixGroupPlot(ui, data, bounds, 164);
-    ui.text(174, 204, 133, signedPercent(data.output), ui.accent, tiny, center);
+    ui.text(168, 204, 68, "MIX " + signedPercent(data.output), ui.accent, tiny, center);
+    ui.text(238, 204, 70, "OUT " + data.outputMicroseconds, ui.ink, tiny, center);
     return;
   }
   ResponseCoordinates response(bounds, data.samples);
@@ -172,7 +173,7 @@ void responsePlot(DesignCanvas& ui, const DesignMixer& data)
     ui.dot(x, y, 3, ui.accent);
   }
   ui.text(168, 204, 68, "IN  " + mixInputText(data), ui.accent, tiny, center);
-  ui.text(238, 204, 70, "OUT  " + signedPercent(data.output), ui.accent, tiny, center);
+  ui.text(238, 204, 70, "OUT  " + data.outputMicroseconds, ui.accent, tiny, center);
 }
 
 void mixer(DesignCanvas& ui, const DesignMixer& data)
@@ -216,7 +217,8 @@ void mixer(DesignCanvas& ui, const DesignMixer& data)
         ui.text(33, y + 3, 14, row.channel.substr(2, 2), ui.ink, tiny);
         if (row.mappings > 1) ui.text(47, y + 3, 9, std::to_string(row.mappings), ui.accent, tiny);
         ui.text(60, y + 3, 34, row.source, ui.ink, tiny);
-        ui.text(96, y + 3, 22, withoutPercentUnit(data.monitor ? row.mixed : row.weight), ui.accent, tiny, right);
+        ui.rowText(96, y + 3, 22, withoutPercentUnit(data.monitor ? row.mixed : row.weight),
+                   ui.accent, !data.monitor && row.active, tiny, right);
         ui.text(122, y + 3, data.monitor ? 32 : 16,
                 withoutPercentUnit(data.monitor ? row.output : row.offset), ui.ink, tiny, right);
         if (!data.monitor) ui.text(141, y + 3, 17, row.curve, ui.ink, tiny);
