@@ -27,6 +27,9 @@
 
 #include "edgetx.h"
 #include "lua/lua_states.h"
+#if defined(V12_NATIVE_UI)
+#include "model_gps_history.h"
+#endif
 
 #if defined(COLORLCD)
 #include "view_main.h"
@@ -680,5 +683,8 @@ void perMain()
 
 #if defined(INTERNAL_GPS)
   gpsWakeup();
+#endif
+#if defined(V12_NATIVE_UI)
+  modelgps::wakeup();
 #endif
 }

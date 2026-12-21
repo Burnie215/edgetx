@@ -25,6 +25,10 @@
 
 #include "spektrum.h"
 
+#if defined(V12_NATIVE_UI)
+#include "model_gps_history.h"
+#endif
+
 #if defined(CROSSFIRE)
   #include "crossfire.h"
 #endif
@@ -171,6 +175,9 @@ void TelemetryItem::setValue(const TelemetrySensor &sensor, int32_t val,
     }
     gps.latitude = newVal;
     setFresh();
+#if defined(V12_NATIVE_UI)
+    if (sensor.unit == UNIT_GPS) modelgps::telemetryUpdated();
+#endif
     return;
   }
   else if (unit == UNIT_GPS_LONGITUDE) {
@@ -186,6 +193,9 @@ void TelemetryItem::setValue(const TelemetrySensor &sensor, int32_t val,
 
     value = hash((void *) &gps, sizeof(gps));
     setFresh();
+#if defined(V12_NATIVE_UI)
+    if (sensor.unit == UNIT_GPS) modelgps::telemetryUpdated();
+#endif
     return;
   }
   else if (unit == UNIT_DATETIME_YEAR) {

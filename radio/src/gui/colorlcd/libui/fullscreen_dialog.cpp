@@ -30,6 +30,9 @@
 #include "static.h"
 #include "theme_manager.h"
 #include "view_main.h"
+#if defined(V12_NATIVE_UI)
+#include "native_modal.h"
+#endif
 
 //-----------------------------------------------------------------------------
 
@@ -160,11 +163,15 @@ void raiseAlert(const char* title, const char* msg, const char* action,
   TRACE("raiseAlert('%s')", msg);
   AUDIO_ERROR_MESSAGE(sound);
   LED_ERROR_BEGIN();
+#if defined(V12_NATIVE_UI)
+  v12::showAlert(title, msg ? msg : "", action);
+#else
   auto dialog = new FullScreenDialog(WARNING_TYPE_ALERT, title ? title : "",
                                      msg ? msg : "", action ? action : "");
   MainWindow::instance()->blockUntilClose(true, [=]() {
     return dialog->deleted();
   });
+#endif
   LED_ERROR_END();
 }
 
@@ -172,6 +179,9 @@ void raiseAlert(const char* title, const char* msg, const char* action,
 bool confirmationDialog(const char* title, const char* msg, bool checkPwr,
                         const std::function<bool(void)>& closeCondition)
 {
+#if defined(V12_NATIVE_UI)
+  return v12::confirm(title, msg, checkPwr, closeCondition);
+#else
   bool confirmed = false;
   auto dialog = new FullScreenDialog(WARNING_TYPE_CONFIRM, title ? title : "",
                                      msg ? msg : "", "",
@@ -187,4 +197,5 @@ bool confirmationDialog(const char* title, const char* msg, bool checkPwr,
   });
 
   return confirmed;
+#endif
 }

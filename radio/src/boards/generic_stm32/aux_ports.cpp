@@ -30,7 +30,10 @@
 #include "dataconstants.h"
 
 #define AUX_SERIAL_TX_BUFFER 512
-#if defined(SDRAM)
+#if defined(V12_NATIVE_UI) && defined(INTERNAL_GPS)
+  // AUX1 is drained by the UI task. At 115200 baud, 50 ms can exceed 512 bytes.
+  #define AUX_SERIAL_RX_BUFFER 2048
+#elif defined(SDRAM)
   #define AUX_SERIAL_RX_BUFFER 512
 #else
   #define AUX_SERIAL_RX_BUFFER 32

@@ -40,5 +40,10 @@ void checkTrainerSettings();
 void forceResetTrainerSettings();
 void stopTrainer();
 
+#if defined(PCBV12)
+// Confirmed module bay receive profile, or nullptr while searching.
+const char* trainerModuleSbusProfile();
+#endif
+
 // Allows notifications on trainer setting change (old_mode, new_mode)
 void trainerSetChangeCb(void (*changeCb)(uint8_t, uint8_t));

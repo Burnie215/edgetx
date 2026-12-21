@@ -119,17 +119,27 @@ static bool handleKeyEvents(SDL_Event& event)
       break;
 
     case SDLK_LEFT:
+#if defined(V12_NATIVE_UI)
+      key = KEY_PAGEUP;
+      key_handled = true;
+#else
       if (keysGetSupported() & (1 << KEY_LEFT)) {
         key = KEY_LEFT;
         key_handled = true;
       }
+#endif
       break;
       
     case SDLK_RIGHT:
+#if defined(V12_NATIVE_UI)
+      key = KEY_PAGEDN;
+      key_handled = true;
+#else
       if (keysGetSupported() & (1 << KEY_RIGHT)) {
         key = KEY_RIGHT;
         key_handled = true;
       }
+#endif
       break;
 
     case SDLK_UP:

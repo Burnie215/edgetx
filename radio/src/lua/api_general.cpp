@@ -34,6 +34,10 @@
 #include "switches.h"
 #include "input_mapping.h"
 #include "os/task.h"
+#if defined(V12_NATIVE_UI) && defined(INTERNAL_GPS)
+#include "gps_satellites.h"
+#include "model_gps_history.h"
+#endif
 #if defined(LED_STRIP_GPIO)
 #include "boards/generic_stm32/rgb_leds.h"
 #include "hal/rgbleds.h"
@@ -1581,13 +1585,16 @@ Return the internal GPS position or nil if no valid hardware found
  * `speed` (number) internal GPSspeed in 0.1m/s
  * `heading`  (number) internal GPS ground course estimation in degrees * 10
  * `hdop` (number)  internal GPS horizontal dilution of precision
+ * `active` (boolean) a serial port is configured for transmitter GPS
+ * `packets` (number) valid frames received since boot
+ * `errors` (number) frame checksum errors detected since boot
 
 @status current Introduced in 2.2.2
 */
 static int luaGetTxGPS(lua_State * L)
 {
 #if defined(INTERNAL_GPS)
-  lua_createtable(L, 0, 8);
+  lua_createtable(L, 0, 11);
   lua_pushtablenumber(L, "lat", luaMicroToUnit(gpsData.latitude));
   lua_pushtablenumber(L, "lon", luaMicroToUnit(gpsData.longitude));
   lua_pushtableinteger(L, "numsat", gpsData.numSat);
@@ -1595,6 +1602,9 @@ static int luaGetTxGPS(lua_State * L)
   lua_pushtableinteger(L, "speed", gpsData.speed);
   lua_pushtableinteger(L, "heading", gpsData.groundCourse);
   lua_pushtableinteger(L, "hdop", gpsData.hdop);
+  lua_pushtableboolean(L, "active", serialGetModePort(UART_MODE_GPS) >= 0);
+  lua_pushtableinteger(L, "packets", gpsData.packetCount);
+  lua_pushtableinteger(L, "errors", gpsData.errorCount);
   if (gpsData.fix)
     lua_pushtableboolean(L, "fix", true);
   else
@@ -1604,6 +1614,68 @@ static int luaGetTxGPS(lua_State * L)
 #endif
   return 1;
 }
+
+#if defined(V12_NATIVE_UI) && defined(INTERNAL_GPS)
+/*luadoc
+@function getTxGPSSatellites()
+
+Return a fresh snapshot of the satellites reported by the transmitter GNSS receiver.
+The table has a `protocol` field (UBX or NMEA) when detail frames are available.
+Each satellite has numeric `system`, `id`, and `signal` (dB-Hz) fields.
+`quality` and `used` are present only when reported by the receiver.
+*/
+static int luaGetTxGPSSatellites(lua_State* L)
+{
+  const auto now = get_tmr10ms();
+  const auto protocol = gpssat::source(now);
+  lua_createtable(L, 0, 1);
+  if (protocol == gpssat::Source::None) return 1;
+  lua_pushtablestring(L, "protocol", protocol == gpssat::Source::Ubx ? "UBX" : "NMEA");
+  int index = 0;
+  for (unsigned slot = 0; slot < gpssat::capacity; ++slot) {
+    gpssat::Satellite satellite;
+    if (!gpssat::satellite(slot, now, satellite)) continue;
+    lua_createtable(L, 0, 5);
+    lua_pushtableinteger(L, "system", satellite.system);
+    lua_pushtableinteger(L, "id", satellite.id);
+    lua_pushtableinteger(L, "signal", satellite.signal);
+    if (satellite.quality >= 0) lua_pushtableinteger(L, "quality", satellite.quality);
+    if (satellite.used >= 0) lua_pushtableboolean(L, "used", satellite.used > 0);
+    lua_rawseti(L, -2, ++index);
+  }
+  return 1;
+}
+
+/*luadoc
+@function getModelGPSHistory()
+
+Return the selected model's last 30 seconds of GPS fixes, oldest first.
+Each point has `lat`, `lon` and `gap` (the start of a new segment).
+The table has a `live` boolean and `age` in seconds if the newest fix is dated.
+*/
+static int luaGetModelGPSHistory(lua_State* L)
+{
+  unsigned count = 0;
+  if (!IS_FAI_ENABLED()) {
+    modelgps::loadCurrent();
+    count = modelgps::size();
+  }
+  lua_createtable(L, count, 2);
+  lua_pushtableboolean(L, "live", count > 0 && modelgps::live());
+  if (!count) return 1;
+  const auto age = modelgps::age();
+  if (age >= 0) lua_pushtableinteger(L, "age", age);
+  for (unsigned i = 0; i < count; ++i) {
+    const auto& p = modelgps::point(i);
+    lua_createtable(L, 0, 3);
+    lua_pushtablenumber(L, "lat", luaMicroToUnit(p.latitude));
+    lua_pushtablenumber(L, "lon", luaMicroToUnit(p.longitude));
+    lua_pushtableboolean(L, "gap", p.gap);
+    lua_rawseti(L, -2, i + 1);
+  }
+  return 1;
+}
+#endif
 
 
 /*luadoc
@@ -3499,6 +3571,10 @@ LROT_BEGIN(etxlib, NULL, 0)
 #endif
   LROT_FUNCENTRY( getRAS, luaGetRAS )
   LROT_FUNCENTRY( getTxGPS, luaGetTxGPS )
+#if defined(V12_NATIVE_UI) && defined(INTERNAL_GPS)
+  LROT_FUNCENTRY( getTxGPSSatellites, luaGetTxGPSSatellites )
+  LROT_FUNCENTRY( getModelGPSHistory, luaGetModelGPSHistory )
+#endif
   LROT_FUNCENTRY( getFieldInfo, luaGetFieldInfo )
   LROT_FUNCENTRY( getSourceInfo, luaGetFieldInfo )
   LROT_FUNCENTRY( getFlightMode, luaGetFlightMode )

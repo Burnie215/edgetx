@@ -91,7 +91,11 @@ void checkTrainerSignalWarning()
 }
 
 static bool trainer_init_aux_sbus();
+#if defined(PCBV12)
+static void trainer_check_module_sbus();
+#else
 static void trainer_init_module_sbus();
+#endif
 static void trainer_stop_module_sbus();
 
 void stopTrainer()
@@ -153,9 +157,11 @@ void checkTrainerSettings()
         trainer_init_module_cppm();
         break;
 
+#if !defined(PCBV12)
       case TRAINER_MODE_MASTER_SBUS_EXTERNAL_MODULE:
         trainer_init_module_sbus();
         break;
+#endif
     }
 
     if (_on_change_cb) {
@@ -171,6 +177,10 @@ void checkTrainerSettings()
     // serialInit() to notify us.
     trainer_init_aux_sbus();
   }
+#if defined(PCBV12)
+  if (currentTrainerMode == TRAINER_MODE_MASTER_SBUS_EXTERNAL_MODULE)
+    trainer_check_module_sbus();
+#endif
 }
 
 void trainerSetChangeCb(void (*changeCb)(uint8_t, uint8_t))
@@ -201,6 +211,96 @@ static bool trainer_init_aux_sbus()
   return sbusTrainerAcquire(ctx, drv);
 }
 
+#if defined(PCBV12)
+struct ModuleSbusProfile {
+  uint8_t port;
+  uint8_t polarity;
+  const char* name;
+};
+
+// On V12 the module-port inversion setting is opposite to USART RX inversion.
+static constexpr ModuleSbusProfile moduleSbusProfiles[] = {
+    {ETX_MOD_PORT_SPORT, ETX_Pol_Inverted, "S.Port / Idle High"},
+    {ETX_MOD_PORT_SPORT, ETX_Pol_Normal,   "S.Port / Idle Low"},
+    {ETX_MOD_PORT_UART,  ETX_Pol_Inverted, "Bay RX / Idle High"},
+    {ETX_MOD_PORT_UART,  ETX_Pol_Normal,   "Bay RX / Idle Low"},
+};
+static constexpr unsigned moduleSbusProfileCount = sizeof(moduleSbusProfiles) / sizeof(moduleSbusProfiles[0]);
+static constexpr tmr10ms_t moduleSbusProbeTime = 35;
+static constexpr tmr10ms_t moduleSbusLossGrace = 100;
+static constexpr uint8_t moduleSbusRequiredFrames = 3;
+
+static unsigned moduleSbusProfile = 0;
+static bool moduleSbusPowered = false;
+static bool moduleSbusConfirmed = false;
+static tmr10ms_t moduleSbusPhaseAt = 0;
+
+static void trainer_close_module_sbus_rx()
+{
+  if (!sbus_trainer_mod_st) return;
+  sbusTrainerReleaseCtx(modulePortGetCtx(sbus_trainer_mod_st->rx));
+  modulePortDeInitRxPort(sbus_trainer_mod_st);
+  sbus_trainer_mod_st = nullptr;
+  trainerInputValidityTimer = 0;
+}
+
+static void trainer_probe_module_sbus(tmr10ms_t now)
+{
+  trainer_close_module_sbus_rx();
+  moduleSbusConfirmed = false;
+  moduleSbusPhaseAt = now;
+
+  const auto& profile = moduleSbusProfiles[moduleSbusProfile];
+  auto params = sbusTrainerParams;
+  params.polarity = profile.polarity;
+  sbus_trainer_mod_st = modulePortInitSerial(
+      EXTERNAL_MODULE, profile.port, &params, false);
+  if (!sbus_trainer_mod_st) return;
+
+  const auto& rx = sbus_trainer_mod_st->rx;
+  if (!sbusTrainerAcquire(modulePortGetCtx(rx), modulePortGetSerialDrv(rx),
+                          moduleSbusRequiredFrames)) {
+    trainer_close_module_sbus_rx();
+  }
+}
+
+static void trainer_check_module_sbus()
+{
+  // An imported model may have both external RF and bay trainer enabled.
+  if (IS_EXTERNAL_MODULE_ENABLED()) {
+    trainer_stop_module_sbus();
+    return;
+  }
+
+  const auto now = get_tmr10ms();
+  if (!moduleSbusPowered) {
+    // Keep the receiver powered when switching pins or polarity.
+    modulePortSetPower(EXTERNAL_MODULE, true);
+    moduleSbusPowered = true;
+    trainer_probe_module_sbus(now);
+  } else if (isTrainerValid()) {
+    moduleSbusConfirmed = true;
+    moduleSbusPhaseAt = now;
+  } else if (now - moduleSbusPhaseAt >= (moduleSbusConfirmed ? moduleSbusLossGrace : moduleSbusProbeTime)) {
+    moduleSbusProfile = (moduleSbusProfile + 1) % moduleSbusProfileCount;
+    trainer_probe_module_sbus(now);
+  }
+}
+
+const char* trainerModuleSbusProfile()
+{
+  return moduleSbusConfirmed ? moduleSbusProfiles[moduleSbusProfile].name : nullptr;
+}
+
+static void trainer_stop_module_sbus()
+{
+  trainer_close_module_sbus_rx();
+  if (moduleSbusPowered) modulePortSetPower(EXTERNAL_MODULE, false);
+  moduleSbusPowered = false;
+  moduleSbusConfirmed = false;
+  moduleSbusProfile = 0;
+}
+#else
 // SBUS trainer input from the external module bay
 static void trainer_init_module_sbus()
 {
@@ -214,7 +314,6 @@ static void trainer_init_module_sbus()
     sbus_trainer_mod_st = modulePortInitSerial(
         EXTERNAL_MODULE, ETX_MOD_PORT_SPORT, &sbusTrainerParams, false);
   }
-
   if (!sbus_trainer_mod_st) return;
 
   auto drv = modulePortGetSerialDrv(sbus_trainer_mod_st->rx);
@@ -241,3 +340,4 @@ static void trainer_stop_module_sbus()
   modulePortSetPower(EXTERNAL_MODULE,false);
   sbus_trainer_mod_st = nullptr;
 }
+#endif

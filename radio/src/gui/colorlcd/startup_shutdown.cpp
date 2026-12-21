@@ -28,6 +28,10 @@
 #include "os/sleep.h"
 #include "stamp.h"
 #include "theme_manager.h"
+#if defined(V12_NATIVE_UI)
+#include "native_ui.h"
+#include "ui_components.h"
+#endif
 
 constexpr const char* strip_leading_hyphen(const char* str) {
     return (str[0] == '-') ? str + 1 : str;
@@ -46,12 +50,178 @@ const uint8_t __bmp_splash_logo[] __FLASH = {
 #include "bmp_logo_edgetx_splash.lbm"
 };
 
+#if defined(V12_NATIVE_UI)
+namespace {
+
+class PowerSurface final : public Window
+{
+ public:
+  enum class Mode { Startup, Shutdown, Error };
+
+  PowerSurface(Mode mode, const char* message, const char* image = nullptr)
+      : Window(MainWindow::instance(), {0, 0, LCD_W, LCD_H}),
+        mode(mode), message(message ? message : ""),
+        imageName(image ? image : "")
+  {
+    setWindowFlag(OPAQUE | NO_FOCUS | NO_SCROLL);
+    lv_obj_remove_style_all(lvobj);
+    setRect({0, 0, LCD_W, LCD_H});
+    lv_obj_add_event_cb(lvobj, [](lv_event_t* event) {
+      auto* page = static_cast<PowerSurface*>(lv_event_get_user_data(event));
+      page->draw(lv_event_get_draw_ctx(event));
+    }, LV_EVENT_DRAW_MAIN, this);
+  }
+
+  void update(uint32_t duration, uint32_t total, const char* caption)
+  {
+    percent = !total || duration >= total ? 100 : uint64_t(duration) * 100 / total;
+    if (caption) message = caption;
+    invalidate();
+  }
+
+  void animateStartup()
+  {
+    if (customImage) return;
+    const unsigned frame = (get_tmr10ms() - createdAt) / 4;
+    if (frame == startupFrame) return;
+    startupFrame = frame;
+    invalidate();
+  }
+
+ private:
+  void drawStartup(lv_draw_ctx_t* ctx, v12::Painter& ui, lv_color_t background)
+  {
+    constexpr int center = LCD_W / 2;
+    constexpr int markY = 72;
+    v12::DesignCanvas canvas(ctx, design, v12::theme, background);
+    const auto accent = v12::Theme::readableAccent(canvas.accent, background);
+    const auto dim = lv_color_mix(accent, background, LV_OPA_20);
+    const auto mid = lv_color_mix(accent, background, LV_OPA_60);
+
+    canvas.arc(center, markY, 50, 9, 171, mid, 2);
+    canvas.arc(center, markY, 50, 189, 351, mid, 2);
+    canvas.arc(center, markY, 38, 18, 162, mid);
+    canvas.arc(center, markY, 38, 213, 327, mid);
+    canvas.line(center, markY - 55, center, markY - 44, accent);
+    canvas.line(center, markY + 44, center, markY + 55, accent);
+    const int sweep = 270 + startupFrame % 40 * 9;
+    canvas.arc(center, markY, 50, sweep, sweep + 34, accent, 3);
+
+    lv_draw_rect_dsc_t emblem;
+    lv_draw_rect_dsc_init(&emblem);
+    emblem.bg_opa = LV_OPA_COVER;
+    emblem.bg_color = accent;
+    for (int direction : {-1, 1}) {
+      for (int tick : {44, 47, 50})
+        canvas.line(center + direction * tick, markY - 3, center + direction * tick, markY + 3, mid);
+      const int inner = center + direction * 55;
+      const int elbow = center + direction * 68;
+      const int outer = center + direction * 91;
+      canvas.line(inner, markY + 4, elbow, markY + 4, mid);
+      canvas.line(elbow, markY + 4, elbow + direction * 5, markY - 1, mid);
+      canvas.line(elbow + direction * 5, markY - 1, outer, markY - 1, mid);
+      const lv_point_t arm[] = {
+          {lv_coord_t(center + direction * 34), markY - 18},
+          {lv_coord_t(center + direction * 17), markY - 18},
+          {lv_coord_t(center - direction), markY + 11},
+          {lv_coord_t(center - direction), markY + 26},
+          {lv_coord_t(center + direction * 24), markY - 7}};
+      lv_draw_polygon(ctx, &emblem, arm, std::size(arm));
+    }
+
+    ui.label(16, 129, LCD_W - 32, 40, "EdgeTX", canvas.ink, FONT(LXL), LV_TEXT_ALIGN_CENTER);
+    ui.label(16, 172, LCD_W - 32, 18, "HelloRadio V12", accent, FONT(STD), LV_TEXT_ALIGN_CENTER);
+
+    constexpr int trackX = 38;
+    constexpr int trackWidth = LCD_W - 2 * trackX;
+    constexpr int trackY = 204;
+    ui.box(trackX, trackY, trackWidth, 2, dim, dim);
+    constexpr int segment = 15;
+    const int head = int(startupFrame % 40) * (trackWidth + 4 * segment) / 39;
+    for (int i = 0; i < 4; ++i) {
+      const int first = std::clamp(head - (4 - i) * segment, 0, trackWidth);
+      const int last = std::clamp(head - (3 - i) * segment, 0, trackWidth);
+      const auto ink = lv_color_mix(accent, background, (i + 1) * LV_OPA_COVER / 4);
+      ui.box(trackX + first, trackY, last - first, 2, ink, ink);
+    }
+    ui.label(16, 213, LCD_W - 32, 14, "STARTING", canvas.muted, FONT(XXS), LV_TEXT_ALIGN_CENTER);
+  }
+
+  void drawShutdownRing(lv_draw_ctx_t* ctx, v12::Painter& ui, lv_color_t button)
+  {
+    constexpr int center = LCD_W / 2;
+    constexpr int ringY = 84;
+    constexpr int radius = 49;
+    v12::DesignCanvas canvas(ctx, design, v12::theme);
+    const auto ink = v12::theme.text();
+    canvas.dot(center, ringY, radius - 5, button);
+    canvas.arc(center, ringY, radius, 0, 360, v12::theme.outline(), 3);
+    if (percent == 100) {
+      canvas.arc(center, ringY, radius, 0, 360, v12::theme.accent(), 4);
+    } else if (percent) {
+      canvas.arc(center, ringY, radius, 270, 270 + percent * 360 / 100, v12::theme.accent(), 4);
+    }
+    canvas.arc(center, ringY, 17, 305, 235, ink, 2);
+    ui.box(center - 1, ringY - 20, 2, 13, ink, ink);
+    ui.label(16, 145, LCD_W - 32, 29, "Power off", ink, FONT(L), LV_TEXT_ALIGN_CENTER);
+    if (!message.empty() || percent < 100) {
+      ui.label(16, 180, LCD_W - 32, 34, message.empty() ? "Hold power" : message.c_str(),
+               message.empty() ? v12::theme.muted() : v12::theme.warm(), FONT(XS), LV_TEXT_ALIGN_CENTER);
+    }
+  }
+
+  void draw(lv_draw_ctx_t* ctx)
+  {
+    v12::Painter ui(ctx, design);
+    const auto& theme = v12::theme;
+    const bool shutdown = mode == Mode::Shutdown;
+    const auto background = shutdown ? theme.panelBackdrop() : theme.background();
+    std::optional<lv_color_t> shutdownPanel;
+    if (shutdown) shutdownPanel = theme.panel();
+    ui.box(0, 0, LCD_W, LCD_H, background, background);
+    customImage = images.draw(ctx, 0, imageName.c_str(), 0, 0, LCD_W, LCD_H);
+    if (mode == Mode::Startup) {
+      if (!customImage) drawStartup(ctx, ui, background);
+    } else if (shutdown && design == v12::Design::Fusion) {
+      drawShutdownRing(ctx, ui, *shutdownPanel);
+    } else {
+      ui.panel(19, 76, 282, 91, mode == Mode::Error, shutdownPanel);
+      const auto ink = mode == Mode::Error ? v12::theme.warm() : v12::theme.accent();
+      const char* title = mode == Mode::Error ? STR_WARNING : "Power off";
+      ui.label(31, 86, 257, 32, title, ink, FONT(L));
+      ui.label(32, 119, 252, 41, message.c_str(), v12::theme.text(), FONT(XS));
+      if (shutdown) {
+        ui.progressTrack(32, 155, 249, percent);
+      }
+    }
+  }
+
+  Mode mode;
+  std::string message;
+  std::string imageName;
+  bool customImage = false;
+  unsigned percent = 0;
+  const tmr10ms_t createdAt = get_tmr10ms();
+  unsigned startupFrame = 0;
+  v12::Design design = V12NativeUI::surfaceDesign();
+  v12::ImageCache images;
+};
+
+}  // namespace
+#endif
+
 static Window* splashScreen = nullptr;
 
 void drawSplash()
 {
   if (!sdMounted()) sdInit();
 
+#if defined(V12_NATIVE_UI)
+  v12::theme.load();
+  const auto splashImage = v12::loadSplashImage();
+  splashScreen = new PowerSurface(PowerSurface::Mode::Startup, nullptr, splashImage.c_str());
+  lv_obj_set_parent(splashScreen->getLvObj(), lv_layer_top());
+#else
   splashScreen = new Window(MainWindow::instance(), {0, 0, LCD_W, LCD_H});
   lv_obj_set_parent(splashScreen->getLvObj(), lv_layer_top());
 
@@ -78,6 +248,7 @@ void drawSplash()
                    git_str.c_str(), COLOR_GREY_INDEX, CENTERED);
 #endif
   }
+#endif
 
   // Refresh to show splash screen
   MainWindow::instance()->run();
@@ -133,6 +304,9 @@ void waitSplash()
         if (evt) killEvents(evt);
         return true;
       }
+#if defined(V12_NATIVE_UI)
+      if (splashScreen) static_cast<PowerSurface*>(splashScreen)->animateStartup();
+#endif
       return false;
     });
 
@@ -143,11 +317,12 @@ void waitSplash()
   cancelSplash();
 }
 
+static Window* shutdownWindow = nullptr;
+#if !defined(V12_NATIVE_UI)
 static LAYOUT_VAL_SCALED_ODD(SHUTDOWN_CIRCLE_RADIUS, 75)
 static LAYOUT_VAL_SCALED_EVEN(SHUTDOWN_ICON_SIZE, 90)
 static LAYOUT_VAL_SCALED_EVEN(SHUTDOWN_ICON_SIZE_INNER, 62)
 
-static Window* shutdownWindow = nullptr;
 static lv_obj_t* shutdownAnim[4] = {nullptr};
 static BitmapBuffer* shutdownSplashImg = nullptr;
 
@@ -198,16 +373,24 @@ void shutdownIcon()
   etx_obj_add_style(icn, styles->rounded, LV_PART_MAIN);
   etx_solid_bg(icn, COLOR_THEME_PRIMARY1_INDEX);
 }
+#endif
 
 void drawSleepBitmap()
 {
   cancelShutdownAnimation();
 
+#if defined(V12_NATIVE_UI)
+  auto* page = new PowerSurface(PowerSurface::Mode::Shutdown, nullptr, SHUTDOWN_SPLASH_FILE);
+  page->update(1, 1, nullptr);
+  shutdownWindow = page;
+  shutdownWindow->onClosing([] { shutdownWindow = nullptr; });
+#else
   shutdownWindow = new Window(MainWindow::instance(), {0, 0, LCD_W, LCD_H});
   shutdownWindow->setWindowFlag(OPAQUE);
   etx_solid_bg(shutdownWindow->getLvObj(), COLOR_THEME_PRIMARY1_INDEX);
 
   shutdownIcon();
+#endif
 
   // Force screen refresh
   lv_refr_now(nullptr);
@@ -224,6 +407,13 @@ void drawShutdownAnimation(uint32_t duration, uint32_t totalDuration,
 {
   if (totalDuration == 0) return;
 
+#if defined(V12_NATIVE_UI)
+  if (!shutdownWindow) {
+    shutdownWindow = new PowerSurface(PowerSurface::Mode::Shutdown, message, SHUTDOWN_SPLASH_FILE);
+    shutdownWindow->onClosing([] { shutdownWindow = nullptr; });
+  }
+  static_cast<PowerSurface*>(shutdownWindow)->update(duration, totalDuration, message);
+#else
   if (shutdownWindow == nullptr) {
     shutdownWindow =
         new Window(MainWindow::instance(), {0, 0, LCD_W, LCD_H});
@@ -255,12 +445,16 @@ void drawShutdownAnimation(uint32_t duration, uint32_t totalDuration,
   if (quarter < 0) quarter = 0;
   for (int i = 3; i >= quarter; i -= 1)
     lv_obj_add_flag(shutdownAnim[i], LV_OBJ_FLAG_HIDDEN);
+#endif
 
   MainWindow::instance()->run();
 }
 
 Window* drawFatalErrorScreen(const char* message)
 {
+#if defined(V12_NATIVE_UI)
+  return new PowerSurface(PowerSurface::Mode::Error, message);
+#else
   auto w = new Window(MainWindow::instance(), {0, 0, LCD_W, LCD_H});
   w->setWindowFlag(OPAQUE);
   etx_solid_bg(w->getLvObj(), COLOR_BLACK_INDEX);
@@ -269,6 +463,7 @@ Window* drawFatalErrorScreen(const char* message)
                  message, COLOR_WHITE_INDEX, FONT(XL) | CENTERED);
 
   return w;
+#endif
 }
 
 void runFatalErrorScreen(const char* message)

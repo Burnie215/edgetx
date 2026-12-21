@@ -95,6 +95,9 @@ class Widget : public ButtonBase
 
   // Set/unset fullscreen mode
   void setFullscreen(bool enable);
+#if defined(V12_NATIVE_UI)
+  void setNativeContainer(WidgetsContainer* container) { nativeContainer = container; }
+#endif
   void closeFullscreen() { closeFS = true; }
   bool isFullscreen() const { return fullscreen; }
   bool isAppMode() const;
@@ -127,6 +130,10 @@ class Widget : public ButtonBase
   bool closeFS = false;
   lv_obj_t* focusBorder = nullptr;
   lv_group_t* widgetGroup = nullptr;
+#if defined(V12_NATIVE_UI)
+  WidgetsContainer* nativeContainer = nullptr;
+  rect_t nativeZone{};
+#endif
 
   void onCancel() override;
   bool onLongPress() override;

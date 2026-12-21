@@ -641,7 +641,11 @@ static const struct YamlNode struct_FlightModeData[] = {
   YAML_ARRAY("trim", 16, 8, struct_trim_t, NULL),
   YAML_STRING("name", 10),
   YAML_SIGNED_CUST( "swtch", 10, r_swtchSrc, w_swtchSrc ),
+#if defined(V12_NATIVE_UI)
+  YAML_UNSIGNED( "trimLatchMask", 6 ),
+#else
   YAML_PADDING( 6 ),
+#endif
   YAML_UNSIGNED( "fadeIn", 8 ),
   YAML_UNSIGNED( "fadeOut", 8 ),
   YAML_ARRAY("gvars", 16, 15, struct_signed_16, gvar_is_active),
@@ -786,7 +790,8 @@ static const struct YamlNode struct_ModuleData[] = {
   YAML_END
 };
 static const struct YamlNode struct_TrainerModuleData[] = {
-  YAML_UNSIGNED_CUST( "mode", 8, r_trainerMode, w_trainerMode ),
+  YAML_UNSIGNED_CUST( "mode", 6, r_trainerMode, w_trainerMode ),
+  YAML_PADDING( 2 ),
   YAML_UNSIGNED( "channelsStart", 8 ),
   YAML_SIGNED( "channelsCount", 8 ),
   YAML_SIGNED( "frameLength", 8 ),

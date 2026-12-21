@@ -48,7 +48,7 @@ class ThemeFile
 
     ThemeFile& operator= (const ThemeFile& theme);
 
-    void serialize();
+    bool serialize();
 
     std::string getPath() { return path; }
     std::string getName() { return name; }
@@ -104,7 +104,7 @@ class ThemePersistance
     return &themePersistance;
   }
 
-  void loadDefaultTheme();
+  void loadDefaultTheme(bool scanAfterWatchdog = false);
   void setDefaultTheme(int index);
   static char **getColorNames();
   bool deleteThemeByIndex(int index);
@@ -122,7 +122,7 @@ class ThemePersistance
 
   ThemeFile* getThemeByIndex(int index);
 
-  void refresh();
+  void refresh(bool scanAfterWatchdog = false);
 
  protected:
   std::vector<ThemeFile *> themes;

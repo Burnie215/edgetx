@@ -31,6 +31,9 @@
 #include "topbar.h"
 #include "view_channels.h"
 #include "widget.h"
+#if defined(V12_NATIVE_UI)
+#include "native_ui.h"
+#endif
 
 static void saveViewId(unsigned view)
 {
@@ -167,11 +170,15 @@ void ViewMain::setCurrentMainView(unsigned viewId)
 
 void setRequestedMainView(uint8_t view)
 {
+#if defined(V12_NATIVE_UI)
+  V12NativeUI::requestMainView(view);
+#else
   auto viewMain = ViewMain::instance();
   if (view < viewMain->getMainViewsCount()) {
     viewMain->setCurrentMainView(view);
     saveViewId(view);
   }
+#endif
 }
 
 void ViewMain::nextMainView()

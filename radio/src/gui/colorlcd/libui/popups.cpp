@@ -29,15 +29,24 @@
 #include "mainwindow.h"
 #include "os/sleep.h"
 #include "pwr.h"
+#if defined(V12_NATIVE_UI)
+#include "native_modal.h"
+#include "native_ui.h"
+#include "ui_components.h"
+#endif
 
 static void _run_popup_dialog(const char* title, const char* msg,
                               const char* info = nullptr)
 {
+#if defined(V12_NATIVE_UI)
+  v12::showAlert(msg ? msg : title, info ? info : "", STR_OK);
+#else
   auto md = new MessageDialog(title, msg, info);
 
   MainWindow::instance()->blockUntilClose(true, [=]() {
     return md->deleted();
   });
+#endif
 }
 
 void POPUP_INFORMATION(const char* message)
@@ -147,5 +156,39 @@ class BubbleDialog : public Window
 
 void POPUP_BUBBLE(const char* message, uint32_t timeout, coord_t width, coord_t y)
 {
+#if defined(V12_NATIVE_UI)
+  class NativeBubble final : public Window {
+   public:
+    NativeBubble(const char* text, uint32_t lifetime, coord_t width, coord_t y)
+        : Window(MainWindow::instance(), {coord_t((LCD_W - width) / 2), y, width, BUBBLE_HEIGHT}),
+          text(text), lifetime(lifetime), start(lv_tick_get())
+    {
+      setWindowFlag(IS_BUBBLE_POPUP | NO_FOCUS | NO_SCROLL);
+      lv_obj_remove_style_all(lvobj);
+      lv_obj_set_parent(lvobj, lv_layer_top());
+      lv_obj_add_event_cb(lvobj, [](lv_event_t* event) {
+        auto* bubble = static_cast<NativeBubble*>(lv_event_get_user_data(event));
+        v12::Painter ui(lv_event_get_draw_ctx(event), bubble->design);
+        const auto bounds = bubble->getRect();
+        ui.panel(bounds.x, bounds.y, bounds.w, bounds.h);
+        ui.label(bounds.x + 7, bounds.y + 7, bounds.w - 14, bounds.h - 14,
+                 bubble->text.c_str(), v12::theme.text(), FONT(XS), LV_TEXT_ALIGN_CENTER);
+      }, LV_EVENT_DRAW_MAIN, this);
+    }
+
+    void checkEvents() override
+    {
+      if (lv_tick_elaps(start) >= lifetime) closeWindow();
+    }
+
+   private:
+    std::string text;
+    uint32_t lifetime;
+    uint32_t start;
+    v12::Design design = V12NativeUI::surfaceDesign();
+  };
+  new NativeBubble(message, timeout, width, y);
+#else
   new BubbleDialog(message, timeout, width, y);
+#endif
 }

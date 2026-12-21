@@ -160,6 +160,10 @@ class LayoutFactory
 
   const char* getId() const { return id; }
   const char* getName() const { return name; }
+#if defined(V12_NATIVE_UI)
+  int getZoneCount() const { return zoneCount; }
+  const uint8_t* getZoneMap() const { return zoneMap; }
+#endif
 
   // Created on first use
   const MaskBitmap* getBitmap() const;

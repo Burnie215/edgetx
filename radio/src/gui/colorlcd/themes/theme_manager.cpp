@@ -189,9 +189,9 @@ std::vector<std::string> ThemeFile::getThemeImageFileNames()
   return _imageFileNames;
 }
 
-void ThemeFile::serialize()
+bool ThemeFile::serialize()
 {
-  struct YAMLTheme yt;
+  YAMLTheme yt{};
   struct YamlNode themeRootNode = YAML_ROOT(w_struct_YAMLTheme);
 
   strAppend(yt.summary.name, name.c_str(), SELECTED_THEME_NAME_LEN);
@@ -204,7 +204,9 @@ void ThemeFile::serialize()
   auto err = writeFileYaml(path.c_str(), &themeRootNode, (uint8_t*)&yt, 0);
   if (err != nullptr) {
     ALERT(STR_WARNING, err, AU_WARNING1);
+    return false;
   }
+  return true;
 }
 
 void ThemeFile::deSerialize()
@@ -285,7 +287,9 @@ void ThemeFile::applyBackground()
 void ThemeFile::applyTheme()
 {
   applyColors();
+#if !defined(V12_NATIVE_UI)
   applyBackground();
+#endif
   styles->applyColors();
 }
 
@@ -348,16 +352,18 @@ void ThemePersistance::scanForThemes()
   }
 }
 
-void ThemePersistance::refresh()
+void ThemePersistance::refresh(bool scanAfterWatchdog)
 {
-  if (!UNEXPECTED_SHUTDOWN())
+  if (scanAfterWatchdog || !UNEXPECTED_SHUTDOWN())
     scanForThemes();
+  else if (!themes.empty())
+    return;
   insertDefaultTheme();
 }
 
-void ThemePersistance::loadDefaultTheme()
+void ThemePersistance::loadDefaultTheme(bool scanAfterWatchdog)
 {
-  refresh();
+  refresh(scanAfterWatchdog);
 
   int index = 0;
   bool found = false;
@@ -472,7 +478,7 @@ bool ThemePersistance::createNewTheme(const std::string& name, ThemeFile& theme)
     }
   } else if (result != FR_OK) return false;
   theme.setPath(fullPath);
-  theme.serialize();
+  if (!theme.serialize()) return false;
   refresh();
   return true;
 }

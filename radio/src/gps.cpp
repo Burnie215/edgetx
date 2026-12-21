@@ -41,6 +41,9 @@
 #include "gps.h"
 #include "gps_nmea.h"
 #include "gps_ubx.h"
+#if defined(V12_NATIVE_UI)
+#include "gps_satellites.h"
+#endif
 #include <ctype.h>
 
 gpsdata_t gpsData;
@@ -91,6 +94,94 @@ uint32_t GPS_coord_to_degrees(const char * coordinateString)
   return degrees * 1000000UL + (minutes * 100000UL + fractionalMinutes * 10UL) / 6;
 }
 
+#if defined(V12_NATIVE_UI)
+namespace {
+
+constexpr uint32_t baudrates[] = {GPS_USART_BAUDRATE, 57600, 38400, 19200, 9600, 4800};
+constexpr tmr10ms_t baudSearchInterval = 180;
+constexpr tmr10ms_t frameTimeout = 350;
+constexpr tmr10ms_t satellitePollInterval = 200;
+constexpr tmr10ms_t ubxProbeTimeout = 100;
+enum class UbxProbe { Pending, Waiting, RamRequested };
+UbxProbe ubxProbe = UbxProbe::Pending;
+unsigned baudIndex = 0;
+unsigned configurationStep = 0;
+tmr10ms_t lastFrame = 0;
+tmr10ms_t lastUbx = 0;
+tmr10ms_t lastPoll = 0;
+tmr10ms_t baudStarted = 0;
+tmr10ms_t ubxProbeAt = 0;
+
+void resetInput(tmr10ms_t now)
+{
+  gpsResetUbxParser();
+  gpsNewFrameNMEA('$');
+  gpssat::reset();
+  gpsData.fix = 0;
+  gpsData.numSat = 0;
+  gpsProtocol = GPS_PROTOCOL_AUTO;
+  ubxProbe = UbxProbe::Pending;
+  configurationStep = 0;
+  baudStarted = lastFrame = now;
+}
+
+void receiveGpsByte(uint8_t byte, tmr10ms_t now)
+{
+  const bool ubx = gpsNewFrameUBX(byte, false);
+  const bool nmea = gpsNewFrameNMEA(byte);
+  if (!ubx && !nmea) return;
+  lastFrame = now;
+  int protocol = GPS_PROTOCOL_NMEA;
+  if (ubx || (gpsProtocol == GPS_PROTOCOL_UBX && now - lastUbx < frameTimeout))
+    protocol = GPS_PROTOCOL_UBX;
+  if (ubx) lastUbx = now;
+  if (protocol != gpsProtocol) {
+    gpsProtocol = protocol;
+    configurationStep = protocol == GPS_PROTOCOL_UBX && ubxProbe == UbxProbe::RamRequested ? 1 : 0;
+    lastPoll = now - satellitePollInterval;
+  }
+}
+
+void serviceReceiver(tmr10ms_t now)
+{
+  if (gpsProtocol != GPS_PROTOCOL_AUTO && now - lastFrame >= frameTimeout) resetInput(now);
+  if (gpsProtocol == GPS_PROTOCOL_AUTO) {
+    if (now - baudStarted >= baudSearchInterval && gpsSerialDrv->setBaudrate) {
+      baudIndex = (baudIndex + 1) % std::size(baudrates);
+      gpsSerialDrv->setBaudrate(gpsSerialCtx, baudrates[baudIndex]);
+      resetInput(now);
+    }
+    return;
+  }
+
+  if (!gpsSerialDrv->sendByte ||
+      (gpsSerialDrv->txCompleted && !gpsSerialDrv->txCompleted(gpsSerialCtx))) return;
+  if (gpsProtocol == GPS_PROTOCOL_UBX) {
+    if (configurationStep < 3) {
+      if (configurationStep == 0) ubxProbe = UbxProbe::RamRequested;
+      gpsConfigureUbx(configurationStep++);
+    } else if (now - lastPoll >= satellitePollInterval) {
+      gpsPollUbxSatellites();
+      lastPoll = now;
+    }
+  } else if (ubxProbe == UbxProbe::Pending) {
+    // A u-blox receiver can output only NMEA messages until it is polled.
+    gpsPollUbxSatellites();
+    ubxProbe = UbxProbe::Waiting;
+    ubxProbeAt = now;
+  } else if (ubxProbe == UbxProbe::Waiting && now - ubxProbeAt >= ubxProbeTimeout) {
+    // Try enabling UBX output in RAM once, without disabling NMEA output.
+    gpsConfigureUbx(0);
+    ubxProbe = UbxProbe::RamRequested;
+  } else if (configurationStep < 2) {
+    // Enable the detail sentences on receivers that support the u-blox NMEA command.
+    gpsSendFrameNMEA(configurationStep++ == 0 ? "$PUBX,40,GSV,0,1,0,0,0"
+                                              : "$PUBX,40,GSA,0,1,0,0,0");
+  }
+}
+
+}  // namespace
+#else
 static void changeBaudrate()
 {
   const int baudrates_count = 5;
@@ -167,6 +258,7 @@ void gpsNewData(uint8_t c)
       break;
   }
 }
+#endif
 
 
 #if defined(DEBUG)
@@ -175,6 +267,10 @@ uint8_t gpsTraceEnabled = false;
 
 void gpsSetSerialDriver(void* ctx, const etx_serial_driver_t* drv, int protocol)
 {
+#if defined(V12_NATIVE_UI)
+  baudIndex = 0;
+  resetInput(get_tmr10ms());
+#endif
   gpsProtocol = protocol;
   gpsSerialCtx = ctx;
   gpsSerialDrv = drv;
@@ -187,7 +283,11 @@ void gpsWakeup()
   auto _getByte = gpsSerialDrv->getByte;
   if (!_getByte) return;
 
+  #if defined(V12_NATIVE_UI)
+  const auto now = get_tmr10ms();
+  #else
   static tmr10ms_t time = get_tmr10ms();
+  #endif
   uint8_t byte;
   while (_getByte(gpsSerialCtx, &byte)) {
 #if defined(DEBUG)
@@ -195,14 +295,22 @@ void gpsWakeup()
       dbgSerialPutc(byte);
     }
 #endif
+#if defined(V12_NATIVE_UI)
+    receiveGpsByte(byte, now);
+#else
     gpsNewData(byte);
     time = get_tmr10ms();
+#endif
   }
 
+#if defined(V12_NATIVE_UI)
+  serviceReceiver(now);
+#else
   if (get_tmr10ms() - time > 20) {
     changeBaudrate();
     time = get_tmr10ms();
   }
+#endif
 }
 
 void gpsSendFrame(const char * frame)

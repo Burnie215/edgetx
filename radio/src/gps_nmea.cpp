@@ -39,6 +39,9 @@
 
 #include "edgetx.h"
 #include "gps.h"
+#if defined(V12_NATIVE_UI)
+#include "gps_satellites.h"
+#endif
 #include <ctype.h>
 
 /* This is a light implementation of a GPS frame decoding
@@ -59,6 +62,9 @@
 #define NO_FRAME   0
 #define FRAME_GGA  1
 #define FRAME_RMC  2
+#if defined(V12_NATIVE_UI)
+#define FRAME_SAT  3
+#endif
 
 #define DIGIT_TO_VAL(_x)    (_x - '0')
 
@@ -137,14 +143,19 @@ bool gpsNewFrameNMEA(char c)
 
   uint8_t frameOK = 0;
   static uint8_t param = 0, offset = 0, parity = 0;
-  static char string[15];
+  static char string[16];
   static uint8_t checksum_param, gps_frame = NO_FRAME;
+  static bool reading = false;
+  if (!reading && c != '$') return false;
 
   switch (c) {
     case '$':
+      reading = true;
       param = 0;
       offset = 0;
       parity = 0;
+      checksum_param = 0;
+      gps_frame = NO_FRAME;
       break;
     case ',':
     case '*':
@@ -158,6 +169,11 @@ bool gpsNewFrameNMEA(char c)
         else if (string[0] == 'G' && string[2] == 'R' && string[3] == 'M' && string[4] == 'C') {
           gps_frame = FRAME_RMC;
         }
+#if defined(V12_NATIVE_UI)
+        else if (gpssat::nmeaStart(string)) {
+          gps_frame = FRAME_SAT;
+        }
+#else
         else {
           // turn off this frame (do this only once a second)
           static gtime_t lastGpsCmdSent = 0;
@@ -170,9 +186,15 @@ bool gpsNewFrameNMEA(char c)
             gpsSendFrameNMEA(cmd);
           }
         }
+#endif
       }
 
       switch (gps_frame) {
+#if defined(V12_NATIVE_UI)
+        case FRAME_SAT:
+          if (param) gpssat::nmeaField(param, string);
+          break;
+#endif
         case FRAME_GGA:        //************* GPGGA FRAME parsing
           switch (param) {
             case 2:
@@ -244,12 +266,23 @@ bool gpsNewFrameNMEA(char c)
       break;
     case '\r':
     case '\n':
-      if (checksum_param) {   //parity checksum
-        uint8_t checksum = 16 * ((string[0] >= 'A') ? string[0] - 'A' + 10 : string[0] - '0') +
-                           ((string[1] >= 'A') ? string[1] - 'A' + 10 : string[1] - '0');
-        if (checksum == parity) {
+      reading = false;
+      if (checksum_param && gps_frame != NO_FRAME) {
+        const auto digit = [](char value) {
+          if (value >= '0' && value <= '9') return value - '0';
+          if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+          if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+          return -1;
+        };
+        const int hi = digit(string[0]), lo = digit(string[1]);
+        if (offset == 2 && hi >= 0 && lo >= 0 && 16 * hi + lo == parity) {
           gpsData.packetCount++;
           switch (gps_frame) {
+#if defined(V12_NATIVE_UI)
+            case FRAME_SAT:
+              frameOK = gpssat::nmeaFrame(param, get_tmr10ms());
+              break;
+#endif
             case FRAME_GGA:
               frameOK = 1;
               gpsData.fix = gps_Msg.fix;
@@ -262,6 +295,9 @@ bool gpsNewFrameNMEA(char c)
               }
               break;
             case FRAME_RMC:
+#if defined(V12_NATIVE_UI)
+              frameOK = 1;
+#endif
               gpsData.speed = gps_Msg.speed;
               gpsData.groundCourse = gps_Msg.groundCourse;
 #if defined(RTCLOCK)

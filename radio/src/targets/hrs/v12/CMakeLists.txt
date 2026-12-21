@@ -8,6 +8,7 @@ option(MODULE_SIZE_STD "Standard size TX Module" ON)
 option(LUA_MIXER "Enable LUA mixer/model scripts support" ON)
 option(DISK_CACHE "Enable SD card disk cache" ON)
 option(STICK_DEAD_ZONE "Enable sticks dead zone" OFF)
+option(V12_NATIVE_UI "Build the independent HelloRadio V12 UI" OFF)
 
 set(FIRMWARE_QSPI YES)
 set(FIRMWARE_FORMAT_UF2 YES)
@@ -73,6 +74,12 @@ set(SDRAM ON)
 
 # UART4 on the internal 3-pin header (no switchable power rail)
 set(AUX_SERIAL YES)
+
+if(V12_NATIVE_UI)
+  # Include transmitter GPS support. AUX1 mode is selected in Radio Hardware.
+  add_definitions(-DINTERNAL_GPS -DGPS_USART_BAUDRATE=115200)
+  set(SRC ${SRC} gps.cpp gps_nmea.cpp gps_ubx.cpp gps_satellites.cpp model_gps_history.cpp)
+endif()
 
 # Handset supports external antenna selection via hardware GPIO switch
 set(EXTERNAL_ANTENNA ON)

@@ -299,7 +299,11 @@ PACK(struct FlightModeData {
   NOBACKUP(char name[LEN_FLIGHT_MODE_NAME]);
   // swtch of phase[0] is not used
   int16_t swtch:10 ENUM(SwitchSources) CUST(r_swtchSrc,w_swtchSrc);
+#if defined(V12_NATIVE_UI)
+  uint16_t trimLatchMask:6 SKIP;
+#else
   int16_t spare:6 SKIP;
+#endif
   uint8_t fadeIn;
   uint8_t fadeOut;
   gvar_t gvars[MAX_GVARS] FUNC(gvar_is_active);
@@ -550,7 +554,12 @@ PACK(struct TelemetrySensor {
  */
 
 PACK(struct TrainerModuleData {
+#if defined(PCBV12)
+  uint8_t mode:6 CUST(r_trainerMode,w_trainerMode);
+  uint8_t spareSbusConfig:2 SKIP;
+#else
   uint8_t mode CUST(r_trainerMode,w_trainerMode);
+#endif
   uint8_t channelsStart;
   int8_t  channelsCount; // 0=8 channels
   int8_t frameLength;

@@ -125,6 +125,12 @@ void LayoutFactory::deleteTopBarWidgets()
 
 void LayoutFactory::loadDefaultLayout()
 {
+#if defined(V12_NATIVE_UI)
+  if (defaultLayout && !g_model.hasScreenData(0)) {
+    defaultLayout->initPersistentData(0, true);
+    g_model.setScreenLayoutId(0, defaultLayout->getId());
+  }
+#else
   auto& screen = customScreens[0];
 
   if (screen == nullptr && defaultLayout != nullptr) {
@@ -142,6 +148,7 @@ void LayoutFactory::loadDefaultLayout()
     if (!screen) return;
     viewMain->addMainView(screen, 0);
   }
+#endif
 }
 
 //

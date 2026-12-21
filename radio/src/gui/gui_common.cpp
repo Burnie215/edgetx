@@ -767,6 +767,14 @@ bool isSourceAvailableInResetSpecialFunction(int index)
 
 #if defined(COLORLCD)
 
+#if defined(V12_NATIVE_UI)
+#include "colorlcd/v12/native_modal.h"
+
+static void runAntennaSelectionMenu()
+{
+  globalData.externalAntennaEnabled = v12::chooseExternalAntenna();
+}
+#else
 #include "menu.h"
 #include "mainwindow.h"
 
@@ -795,6 +803,7 @@ static void runAntennaSelectionMenu()
     return menu->deleted();
   });
 }
+#endif
 #else // !COLORLCD
 
 #if defined(EXTERNAL_ANTENNA)

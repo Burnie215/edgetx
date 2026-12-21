@@ -19,6 +19,9 @@
  */
 
 #include "view_text.h"
+#if defined(V12_NATIVE_UI)
+#include "native_modal.h"
+#endif
 
 #include "button.h"
 #include "edgetx.h"
@@ -487,6 +490,18 @@ static std::string getModelNotesFile()
   return std::string("");
 }
 
+#if defined(V12_NATIVE_UI)
+static void showV12ModelNotes(bool checklist)
+{
+  const auto name = getModelNotesFile();
+  if (!name.empty()) {
+    std::string path = std::string(MODELS_PATH) + PATH_SEPARATOR + name;
+    const std::string title(g_model.header.name,
+                            strnlen(g_model.header.name, sizeof(g_model.header.name)));
+    v12::showDocument(path, title.c_str(), checklist);
+  }
+}
+#else
 static Window* _readModelNotes(bool fromMenu)
 {
   std::string modelNotesName = getModelNotesFile();
@@ -502,15 +517,25 @@ static Window* _readModelNotes(bool fromMenu)
   }
   return nullptr;
 }
+#endif
 
 void readModelNotes(bool fromMenu)
 {
+#if defined(V12_NATIVE_UI)
+  showV12ModelNotes(!fromMenu && g_model.checklistInteractive);
+#else
   _readModelNotes(fromMenu);
+#endif
 }
 
 // Blocking version of readModelNotes.
 void readChecklist()
 {
+#if defined(V12_NATIVE_UI)
+  LED_ERROR_BEGIN();
+  showV12ModelNotes(g_model.checklistInteractive);
+  LED_ERROR_END();
+#else
   auto dialog = _readModelNotes(false);
   if (dialog) {
     LED_ERROR_BEGIN();
@@ -519,6 +544,7 @@ void readChecklist()
     });
     LED_ERROR_END();
   }
+#endif
 }
 
 ModelNotesPage::ModelNotesPage(const PageDef& pageDef) : PageGroupItem(pageDef, PAD_ZERO)

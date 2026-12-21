@@ -29,6 +29,10 @@
 #include "input_mapping.h"
 #include "mixes.h"
 
+#if defined(V12_NATIVE_UI)
+#include <atomic>
+#endif
+
 #include "hal/adc_driver.h"
 #include "hal/trainer_driver.h"
 #include "hal/switch_driver.h"
@@ -44,6 +48,58 @@
 #define DELAY_POS_MARGIN   3
 
 uint8_t s_mixer_first_run_done = false;
+
+#if defined(V12_NATIVE_UI)
+namespace {
+
+std::atomic<int8_t> trimLatchPositions[MAX_TRIMS]{};
+std::atomic<bool> trimLatchesResetPending{true};
+uint8_t trimLatchReleaseSamples[MAX_TRIMS]{};
+constexpr uint8_t trimLatchReleaseThreshold = 3;
+
+void updateLatchedTrims(uint8_t flightMode)
+{
+  for (uint8_t trim = 0; trim < keysGetMaxTrims(); ++trim) {
+    auto& releaseSamples = trimLatchReleaseSamples[trim];
+    if (!isTrimLatching(flightMode, trim)) {
+      releaseSamples = 0;
+      continue;
+    }
+
+    const uint8_t key = inputMappingConvertMode(trim) * 2;
+    const bool minus = keysGetTrimState(key);
+    const bool plus = keysGetTrimState(key + 1);
+    if (!minus && !plus) {
+      // Require a physical release as well as a debounced release when
+      // starting up or entering a flight mode with latching enabled.
+      if (releaseSamples < trimLatchReleaseThreshold) {
+        if (!trimDown(key) && !trimDown(key + 1)) ++releaseSamples;
+        else releaseSamples = 0;
+      }
+      continue;
+    }
+    if (releaseSamples == trimLatchReleaseThreshold && minus != plus) {
+      auto& position = trimLatchPositions[trim];
+      position.store(limit(-1, int(position.load(std::memory_order_relaxed)) + (plus ? 1 : -1), 1),
+                     std::memory_order_relaxed);
+    }
+    releaseSamples = 0;
+  }
+}
+
+}  // namespace
+
+int8_t latchedTrimPosition(uint8_t idx)
+{
+  return trimLatchesResetPending.load(std::memory_order_acquire) ? 0 :
+         trimLatchPositions[idx].load(std::memory_order_relaxed);
+}
+
+void resetLatchedTrims()
+{
+  trimLatchesResetPending.store(true, std::memory_order_release);
+}
+#endif
 
 int8_t  virtualInputsTrims[MAX_INPUTS];
 bool    virtualInputsTrimsReversed[MAX_INPUTS];
@@ -466,6 +522,9 @@ getvalue_t _getValue(mixsrc_t i, bool* valid)
   else if (i <= MIXSRC_LAST_TRIM) {
     i -= MIXSRC_FIRST_TRIM;
     if (getRawTrimValue(mixerCurrentFlightMode, i).mode == TRIM_MODE_3POS) {
+#if defined(V12_NATIVE_UI)
+      if (isTrimLatching(mixerCurrentFlightMode, i)) return RESX * latchedTrimPosition(i);
+#endif
       // Trim set as 3POS toggle switch in FM
       uint8_t tidx = inputMappingConvertMode(i) * 2;
       if (trimDown(tidx)) return -RESX;
@@ -1244,6 +1303,13 @@ uint8_t   flightModeTransitionLast = 255;
 
 bool evalMixes(uint8_t tick10ms)
 {
+#if defined(V12_NATIVE_UI)
+  if (trimLatchesResetPending.load(std::memory_order_acquire)) {
+    for (auto& position : trimLatchPositions) position.store(0, std::memory_order_relaxed);
+    memclear(trimLatchReleaseSamples, sizeof(trimLatchReleaseSamples));
+    trimLatchesResetPending.store(false, std::memory_order_release);
+  }
+#endif
   int32_t sum_chans512[MAX_OUTPUT_CHANNELS];
 
   static uint16_t fp_act[MAX_FLIGHT_MODES] = {0};
@@ -1272,6 +1338,9 @@ bool evalMixes(uint8_t tick10ms)
 
   uint8_t fm = getFlightMode();
 
+#if defined(V12_NATIVE_UI)
+  if (tick10ms) updateLatchedTrims(fm);
+#endif
   if (lastFlightMode != fm) {
     flightModeTransitionTime = get_tmr10ms();
 

@@ -226,6 +226,30 @@ void Widget::setFullscreen(bool enable)
 
   fullscreen = enable;
 
+#if defined(V12_NATIVE_UI)
+  if (nativeContainer) {
+    nativeContainer->showWidgets(!enable);
+    if (enable) {
+      nativeZone = getRect();
+      show();
+      setWindowFlag(OPAQUE);
+      setRect(nativeContainer->getRect());
+      updateZoneRect(getRect(), false);
+      pushLayer();
+      lv_group_add_obj(lv_group_get_default(), lvobj);
+      if (enableFullScreenRE()) lv_group_set_editing(lv_group_get_default(), true);
+    } else {
+      popLayer();
+      clearWindowFlag(OPAQUE);
+      setRect(nativeZone);
+      updateZoneRect(nativeZone, false);
+    }
+    onFullscreen(enable);
+    updateWithoutRefresh();
+    return;
+  }
+#endif
+
   // Show or hide ViewMain widgets and decorations
   ViewMain::instance()->show(!enable);
   Messaging::send(Messaging::DECORATION_UPDATE);

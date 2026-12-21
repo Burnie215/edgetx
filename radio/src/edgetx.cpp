@@ -45,6 +45,9 @@
 #include "inactivity_timer.h"
 #include "input_mapping.h"
 #include "trainer.h"
+#if defined(V12_NATIVE_UI)
+#include "model_gps_history.h"
+#endif
 
 #if defined(VOICE_CONTROL_SENSOR)
 #include "drivers/CI1302_voice_integration.h"
@@ -66,6 +69,10 @@
   #include "theme_manager.h"
   #include "view_main.h"
   #include "view_text.h"
+#if defined(V12_NATIVE_UI)
+  #include "gui/colorlcd/v12/native_modal.h"
+  #include "gui/colorlcd/v12/native_ui.h"
+#endif
 #endif
 
 #if defined(CROSSFIRE)
@@ -568,6 +575,14 @@ trim_t getRawTrimValue(uint8_t phase, uint8_t idx)
   return p->trim[idx];
 }
 
+#if defined(V12_NATIVE_UI)
+bool isTrimLatching(uint8_t phase, uint8_t idx)
+{
+  return idx < trimLatchMaskWidth && (flightModeAddress(phase)->trimLatchMask & (1u << idx)) &&
+         getRawTrimValue(phase, idx).mode == TRIM_MODE_3POS;
+}
+#endif
+
 int getTrimValue(uint8_t phase, uint8_t idx)
 {
   int result = 0;
@@ -877,7 +892,6 @@ void checkAll(bool isBootCheck)
 
 #if defined(COLORLCD)
   if (!waitKeysReleased()) {
-    auto dlg = new FullScreenDialog(WARNING_TYPE_ALERT, STR_KEYSTUCK);
     LED_ERROR_BEGIN();
     AUDIO_ERROR_MESSAGE(AU_ERROR);
 
@@ -891,7 +905,12 @@ void checkAll(bool isBootCheck)
       }
     }
 
-    dlg->setMessage(strKeys.c_str());
+#if defined(V12_NATIVE_UI)
+    v12::showAlert(STR_KEYSTUCK, strKeys, nullptr, [=](std::string&) {
+      return static_cast<int32_t>(get_tmr10ms() - tgtime) >= 0 || !keyDown();
+    }, false);
+#else
+    auto dlg = new FullScreenDialog(WARNING_TYPE_ALERT, STR_KEYSTUCK, strKeys);
     MainWindow::instance()->blockUntilClose(true, [=]() {
       if (dlg->deleted()) return true;
       if ((tgtime < get_tmr10ms()) || !keyDown()) {
@@ -900,6 +919,7 @@ void checkAll(bool isBootCheck)
       }
       return false;
     });
+#endif
     LED_ERROR_END();
   }
 #else
@@ -971,10 +991,16 @@ void checkThrottleStick()
       strcpy(throttleNotIdle, STR_THROTTLE_NOT_IDLE);
     }
     LED_ERROR_BEGIN();
+#if defined(V12_NATIVE_UI)
+    AUDIO_ERROR_MESSAGE(AU_THROTTLE_ALERT);
+    v12::showAlert(STR_THROTTLE_UPPERCASE, throttleNotIdle, STR_PRESS_ANY_KEY_TO_SKIP,
+                   [](std::string&) { return !isThrottleWarningAlertNeeded(); });
+#else
     auto dialog = new ThrottleWarnDialog(throttleNotIdle);
     MainWindow::instance()->blockUntilClose(true, [=]() {
       return dialog->deleted();
     });
+#endif
     LED_ERROR_END();
   }
 }
@@ -1115,6 +1141,10 @@ void checkTrims()
 
     trimsDisplayTimer = 200; // 2 seconds
     trimsDisplayMask |= (1<<idx);
+
+#if defined(V12_NATIVE_UI)
+    if (isTrimLatching(mixerCurrentFlightMode, idx)) return;
+#endif
 
 #if defined(GVARS)
     if (TRIM_REUSED(idx)) {
@@ -1293,6 +1323,9 @@ void edgeTxClose(uint8_t shutdown)
   }
 
   logsClose();
+#if defined(V12_NATIVE_UI)
+  modelgps::flush();
+#endif
 
   storageFlushCurrentModel();
 
@@ -1317,6 +1350,9 @@ void edgeTxClose(uint8_t shutdown)
 
 #if defined(COLORLCD)
   cancelShutdownAnimation();  // To prevent simulator crash
+#if defined(V12_NATIVE_UI)
+  V12NativeUI::destroy();
+#endif
   MainWindow::instance()->shutdown();
 #if defined(LUA)
   extern void unloadLuaTools();
@@ -1351,12 +1387,14 @@ void edgeTxResume()
 
   storageReadAll();
 
-#if defined(COLORLCD)
+#if defined(COLORLCD) && !defined(V12_NATIVE_UI)
   //TODO: needs to go into storageReadAll()
   TRACE("reloading theme");
   ThemePersistance::instance()->loadDefaultTheme();
   LayoutFactory::loadCustomScreens();
   ViewMain::instance()->show();
+#elif defined(V12_NATIVE_UI)
+  V12NativeUI::create(MainWindow::instance()->getLvObj());
 #endif
 
   referenceSystemAudioFiles();
@@ -1755,7 +1793,7 @@ void edgeTxInit()
     }
 #endif // defined(GUI)
 
-#if defined(COLORLCD)
+#if defined(COLORLCD) && !defined(V12_NATIVE_UI)
     LayoutFactory::loadCustomScreens();
 #endif
 
@@ -1780,7 +1818,10 @@ void edgeTxInit()
 #if defined(GUI)
     if (calibration_needed) {
       cancelSplash();
-#if defined(COLORLCD)
+#if defined(V12_NATIVE_UI)
+      V12NativeUI::create(MainWindow::instance()->getLvObj());
+      V12NativeUI::instance()->openCalibration(true);
+#elif defined(COLORLCD)
       startCalibration();
 #else
       chainMenu(menuFirstCalib);
@@ -1807,6 +1848,10 @@ void edgeTxInit()
   resetBacklightTimeout();
 
   LED_ERROR_END();
+
+#if defined(V12_NATIVE_UI)
+  V12NativeUI::create(MainWindow::instance()->getLvObj());
+#endif
 
   pulsesStart();
   WDG_ENABLE(WDG_DURATION);

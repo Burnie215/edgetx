@@ -36,6 +36,9 @@
 
 #include "gps.h"
 #include "edgetx.h"
+#if defined(V12_NATIVE_UI)
+#include "gps_satellites.h"
+#endif
 
 extern const etx_serial_driver_t* gpsSerialDrv;
 extern void* gpsSerialCtx;
@@ -117,14 +120,48 @@ static void gpsSendMessage(uint16_t msg_type, uint16_t msg_len,
   gpsSerialDrv->sendByte(gpsSerialCtx, msg_len >> 8);
   for (int n = 0; n < msg_len; n++) {
     ck_b += (ck_a += payload[n]);
+#if defined(V12_NATIVE_UI)
+    _sendByte(gpsSerialCtx, payload[n]);
+#endif
   }
+#if !defined(V12_NATIVE_UI)
   if (msg_len > 0) {
     gpsSerialDrv->sendBuffer(gpsSerialCtx, payload, msg_len);
   }
+#endif
   gpsSerialDrv->sendByte(gpsSerialCtx, ck_a);
   gpsSerialDrv->sendByte(gpsSerialCtx, ck_b);
 }
 
+#if defined(V12_NATIVE_UI)
+static int ubxState = 0;
+
+void gpsResetUbxParser()
+{
+  ubxState = 0;
+}
+
+void gpsConfigureUbx(unsigned step)
+{
+  if (step == 0) {
+    // CFG-VALSET, RAM layer only. Preserve the existing baud rate and NMEA output.
+    uint8_t config[] = {0, 1, 0, 0,
+                        0x01, 0x00, 0x74, 0x10, 1,  // CFG-UART1OUTPROT-UBX
+                        0x07, 0x00, 0x91, 0x20, 1,  // NAV-PVT on UART1
+                        0x39, 0x00, 0x91, 0x20, 1}; // NAV-DOP on UART1
+    gpsSendMessage(0x068a, sizeof(config), config);
+  } else {
+    // Older u-blox receivers use CFG-MSG.
+    ubxCfgMsg_t message{0x01, uint8_t(step == 1 ? 0x07 : 0x04), 1};
+    gpsSendMessage(0x0601, sizeof(message), reinterpret_cast<uint8_t*>(&message));
+  }
+}
+
+void gpsPollUbxSatellites()
+{
+  gpsSendMessage(gpssat::ubxMessage, 0, nullptr);
+}
+#else
 static void configureGps(bool detect)
 {
   static int state = 0;
@@ -147,11 +184,12 @@ static void configureGps(bool detect)
       state++;
   }
 }
+#endif
 
 static void gpsProcessMessage(uint16_t msg_type, uint16_t msg_len,
                               uint8_t* payload)
 {
-  if (msg_type == 0x0107) {
+  if (msg_type == 0x0107 && msg_len >= offsetof(ubxNavPvt_t, sAcc)) {
     auto pvt = (ubxNavPvt_t*)payload;
     gpsData.fix = pvt->flags & 0x01;
     gpsData.numSat = pvt->numSV;
@@ -171,22 +209,33 @@ static void gpsProcessMessage(uint16_t msg_type, uint16_t msg_len,
 #endif
   }
 
-  if (msg_type == 0x0104) {
+  if (msg_type == 0x0104 && msg_len >= sizeof(ubxNavDop_t)) {
     auto dop = (ubxNavDop_t*)payload;
     gpsData.hdop = dop->hdop;
   }
+#if defined(V12_NATIVE_UI)
+  if (msg_type == gpssat::ubxMessage) {
+    gpssat::ubxFrame(payload, msg_len, get_tmr10ms());
+  }
+#endif
 }
 
 bool gpsNewFrameUBX(uint8_t c, bool detect)
 {
+#if defined(V12_NATIVE_UI)
+  (void)detect;
+  constexpr auto BUFFER_SIZE = gpssat::ubxPayloadSize;
+  auto& state = ubxState;
+#else
   configureGps(detect);
-
   const auto BUFFER_SIZE = 100u;
   static int state = 0;
+#endif
   static uint16_t msg_type;
   static uint16_t msg_len;
   static uint16_t msg_pos;
-  static uint8_t buf[BUFFER_SIZE];
+  alignas(ubxNavPvt_t) static uint8_t buf[BUFFER_SIZE];
+  static bool keepPayload;
   static uint8_t ck_a;
   static uint8_t ck_b;
 
@@ -201,7 +250,7 @@ bool gpsNewFrameUBX(uint8_t c, bool detect)
     case 1:  // Search Sync Char 2
       if (c == 0x62) {
         state = 2;
-      } else {
+      } else if (c != 0xb5) {
         state = 0;
       }
       break;
@@ -224,20 +273,17 @@ bool gpsNewFrameUBX(uint8_t c, bool detect)
       ck_b += (ck_a += c);
       msg_len |= c << 8;
       msg_pos = 0;
-      if (msg_len == 0) {
-        state = 7;
-        break;
-      }
-      if ((msg_type != 0x0107 && msg_type != 0x0104) || msg_len > BUFFER_SIZE) {
-        state = 9;
-        break;
-      }
-      state = 6;
+      keepPayload = msg_type == 0x0107 || msg_type == 0x0104;
+#if defined(V12_NATIVE_UI)
+      keepPayload |= msg_type == gpssat::ubxMessage;
+#endif
+      keepPayload &= msg_len <= BUFFER_SIZE;
+      state = msg_len ? 6 : 7;
       break;
     case 6:  // Get payload
       ck_b += (ck_a += c);
-      buf[msg_pos++] = c;
-      if (msg_pos >= msg_len) {
+      if (keepPayload) buf[msg_pos] = c;
+      if (++msg_pos >= msg_len) {
         state = 7;
       }
       break;
@@ -251,33 +297,7 @@ bool gpsNewFrameUBX(uint8_t c, bool detect)
       break;
     case 8:  // Get checksum 2, end of frame
       if (c == ck_b) {
-        gpsProcessMessage(msg_type, msg_len, buf);
-        gpsData.packetCount++;
-        result = true;
-      } else {
-        gpsData.errorCount++;
-      }
-      state = 0;
-      break;
-    case 9:  // Discard message
-      ck_b += (ck_a += c);
-      msg_pos++;
-      if (msg_pos >= msg_len) {
-        state = 10;
-        result = true;
-      }
-      break;
-    case 10:  // Get checksum 1 of discarded message
-      if (c == ck_a) {
-        state = 11;
-      } else {
-        gpsData.errorCount++;
-        state = 0;
-      }
-      break;
-    case 11:  // Get checksum 2 of discarded message
-      if (c == ck_b) {
-        // We have a valid UBX message
+        if (keepPayload) gpsProcessMessage(msg_type, msg_len, buf);
         gpsData.packetCount++;
         result = true;
       } else {

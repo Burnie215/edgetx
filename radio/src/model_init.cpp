@@ -150,8 +150,10 @@ void applyDefaultTemplate()
 
 #if defined(COLORLCD)
   g_model.resetScreenData();
+  #if !defined(V12_NATIVE_UI)
   LayoutFactory::deleteCustomScreens();
   LayoutFactory::deleteTopBarWidgets();
+  #endif
 #endif
   g_model.clearUserData();
 

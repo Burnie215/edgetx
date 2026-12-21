@@ -32,6 +32,7 @@ class Keyboard : public NavWindow
   static void fieldClosing(FormField* closingField);
 
   static Keyboard* keyboardWindow() { return activeKeyboard; }
+  static lv_obj_t* createWidget(lv_obj_t* parent);
 
  protected:
   static Keyboard *activeKeyboard;

@@ -29,6 +29,10 @@
 #include "mainwindow.h"
 #include "os/time.h"
 #include "view_main.h"
+#if defined(V12_NATIVE_UI)
+#include "native_modal.h"
+#include "native_ui.h"
+#endif
 
 LvglWrapper* LvglWrapper::_instance = nullptr;
 
@@ -41,6 +45,10 @@ static lv_indev_t* rotaryDevice = nullptr;
 #endif
 static lv_indev_t* keyboardDevice = nullptr;
 static lv_indev_t* touchDevice = nullptr;
+
+#if defined(V12_NATIVE_UI)
+static event_t pendingV12Key = 0;
+#endif
 
 static void reset_inactivity()
 {
@@ -141,6 +149,20 @@ static void keyboardDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
       // generate acoustic/haptic feedback if radio settings allow
       audioKeyPress();
     }
+
+#if defined(V12_NATIVE_UI)
+    const bool modal = v12::modalKey(evt);
+    if (modal || !Window::topWindow()) {
+      if (!modal && V12NativeUI::instance()) {
+        const auto flags = evt & _MSK_KEY_FLAGS;
+        if (flags == _MSK_KEY_BREAK || flags == _MSK_KEY_LONG)
+          pendingV12Key = evt;
+      }
+      data->state = LV_INDEV_STATE_RELEASED;
+      backup_kb_data(data);
+      return;
+    }
+#endif
 
     // no focused item ?
     auto obj = get_focus_obj(keyboardDevice);
@@ -324,6 +346,16 @@ static void rotaryDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
     reset_inactivity();
     audioKeyPress();
 
+#if defined(V12_NATIVE_UI)
+    const bool modal = v12::modalRotate(diff);
+    if (auto* ui = V12NativeUI::instance(); modal || (ui && !Window::topWindow())) {
+      if (!modal) ui->onRotate(diff);
+      data->enc_diff = 0;
+      data->state = LV_INDEV_STATE_RELEASED;
+      return;
+    }
+#endif
+
     data->enc_diff = diff;
     data->state = LV_INDEV_STATE_RELEASED;
   }
@@ -345,6 +377,21 @@ static void rotaryDriverRead(lv_indev_drv_t *drv, lv_indev_data_t *data)
   rotenc_t newPos = rotaryEncoderGetValue();
   rotenc_t diff = newPos - prevPos;
   diff += takeInjectedRotary();
+
+#if defined(V12_NATIVE_UI)
+  const bool modal = v12::modalRotate(diff);
+  if (auto* ui = V12NativeUI::instance(); modal || (ui && !Window::topWindow())) {
+    prevPos = newPos;
+    if (diff) {
+      reset_inactivity();
+      audioKeyPress();
+      if (!modal) ui->onRotate(diff);
+    }
+    data->enc_diff = 0;
+    data->state = LV_INDEV_STATE_RELEASED;
+    return;
+  }
+#endif
 
   data->enc_diff = (int16_t)diff;
   data->state = LV_INDEV_STATE_RELEASED;
@@ -436,8 +483,10 @@ LvglWrapper::LvglWrapper()
   auto window = MainWindow::instance();
   lv_scr_load(window->getLvObj());
 
+#if !defined(V12_NATIVE_UI)
   // create ViewMain window
   ViewMain::instance();
+#endif
 }
 
 LvglWrapper* LvglWrapper::instance()
@@ -462,6 +511,17 @@ void LvglWrapper::run()
 #endif
     lv_timer_handler();
     updating = false;
+#if defined(V12_NATIVE_UI)
+    // Model loads can enter a blocking warning loop. Dispatch after the
+    // input timer has returned so that loop cannot reset its active device.
+    const auto key = pendingV12Key;
+    pendingV12Key = 0;
+    if (key) {
+      if (auto* ui = V12NativeUI::instance(); ui && !Window::topWindow())
+        ui->onKey(key);
+    }
+    if (auto* ui = V12NativeUI::instance()) ui->updateDashboardScripts();
+#endif
   } else {
     // Used when running the loop manually from within
     // the LVGL timer handler (blocking UI code)

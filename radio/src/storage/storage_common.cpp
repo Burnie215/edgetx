@@ -272,6 +272,9 @@ if(g_model.rssiSource) {
 #endif
 
   AUDIO_FLUSH();
+#if defined(V12_NATIVE_UI)
+  resetLatchedTrims();
+#endif
   flightReset(false);
 
   customFunctionsReset();

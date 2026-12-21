@@ -57,7 +57,7 @@ static const lv_obj_class_t keyboard_class = {
     .instance_size = sizeof(lv_keyboard_t),
 };
 
-static lv_obj_t* keyboard_create(lv_obj_t* parent)
+lv_obj_t* Keyboard::createWidget(lv_obj_t* parent)
 {
   return etx_create(&keyboard_class, parent);
 }
@@ -74,7 +74,7 @@ static void keyboard_event_cb(lv_event_t* e)
 }
 
 Keyboard::Keyboard(coord_t height) :
-    NavWindow(MainWindow::instance(), {0, LCD_H - height, LCD_W, height}, keyboard_create)
+    NavWindow(MainWindow::instance(), {0, LCD_H - height, LCD_W, height}, createWidget)
 {
   setWindowFlag(IS_EDIT_WINDOW);
 

@@ -308,6 +308,12 @@ int8_t getMovedSource(uint8_t min);
 #endif
 
 trim_t getRawTrimValue(uint8_t phase, uint8_t idx);
+#if defined(V12_NATIVE_UI)
+constexpr uint8_t trimLatchMaskWidth = 6;
+bool isTrimLatching(uint8_t phase, uint8_t idx);
+int8_t latchedTrimPosition(uint8_t idx);
+void resetLatchedTrims();
+#endif
 int getTrimValue(uint8_t phase, uint8_t idx);
 
 bool setTrimValue(uint8_t phase, uint8_t idx, int trim);

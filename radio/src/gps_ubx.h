@@ -18,3 +18,9 @@
 #include <inttypes.h>
 
 bool gpsNewFrameUBX(uint8_t c, bool detect);
+
+#if defined(V12_NATIVE_UI)
+void gpsResetUbxParser();
+void gpsConfigureUbx(unsigned step);
+void gpsPollUbxSatellites();
+#endif

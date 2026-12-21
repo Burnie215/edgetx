@@ -746,8 +746,15 @@ bool getSwitch(swsrc_t swtch, uint8_t flags)
   }
   else if (cs_idx <= SWSRC_LAST_TRIM) {
     uint8_t idx = cs_idx - SWSRC_FIRST_TRIM;
-    idx = (inputMappingConvertMode(idx/2) << 1) + (idx & 1);
-    result = trimDown(idx);
+#if defined(V12_NATIVE_UI)
+    if (isTrimLatching(mixerCurrentFlightMode, idx / 2)) {
+      result = latchedTrimPosition(idx / 2) == ((idx & 1) ? 1 : -1);
+    } else
+#endif
+    {
+      idx = (inputMappingConvertMode(idx/2) << 1) + (idx & 1);
+      result = trimDown(idx);
+    }
   }
   else if (cs_idx == SWSRC_RADIO_ACTIVITY) {
     result = (inactivity.counter < 2);
@@ -926,6 +933,32 @@ bool isSwitchWarningRequired(uint16_t &bad_pots)
 
 #if defined(COLORLCD)
 #include "switch_warn_dialog.h"
+#if defined(V12_NATIVE_UI)
+#include "native_modal.h"
+
+static std::string getSwitchWarningDetails(uint16_t badPots)
+{
+  std::string details;
+  for (int i = 0; i < switchGetMaxAllSwitches(); ++i) {
+    if (!SWITCH_WARNING_ALLOWED(i)) continue;
+    const uint8_t expected = g_model.getSwitchWarning(i);
+    if (expected && expected != g_model.getSwitchStateForWarning(i)) {
+      details += getSwitchPositionName(SWSRC_FIRST_SWITCH + i * 3 + expected - 1);
+      details += ' ';
+    }
+  }
+  if (badPots && !details.empty()) details += '\n';
+  for (int i = 0; i < adcGetMaxInputs(ADC_INPUT_FLEX); ++i) {
+    if (badPots & (1 << i)) {
+      details += CHAR_POT;
+      details += getPotLabel(i);
+      details += ' ';
+    }
+  }
+  return details;
+}
+#endif
+
 void checkSwitches()
 {
   uint16_t bad_pots = 0;
@@ -933,10 +966,21 @@ void checkSwitches()
     return;
 
   LED_ERROR_BEGIN();
+#if defined(V12_NATIVE_UI)
+  AUDIO_ERROR_MESSAGE(AU_SWITCH_ALERT);
+  v12::showAlert(STR_SWITCHWARN, getSwitchWarningDetails(bad_pots), STR_PRESS_ANY_KEY_TO_SKIP,
+                 [](std::string& message) {
+    uint16_t badPots = 0;
+    if (!isSwitchWarningRequired(badPots)) return true;
+    message = getSwitchWarningDetails(badPots);
+    return false;
+  });
+#else
   auto dialog = new SwitchWarnDialog();
   MainWindow::instance()->blockUntilClose(true, [=]() {
     return dialog->deleted();
   });
+#endif
   LED_ERROR_END();
 }
 #elif defined(GUI)
