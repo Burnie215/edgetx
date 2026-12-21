@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* HelloRadio V12 hardware input and function switch settings. GPLv2 or later. */
 #include "native_ui.h"
 
@@ -293,8 +294,11 @@ std::string fieldValue(Control control, bool model, Key key, int val)
 }
 
 void drawTrimRail(v12::Painter& ui, int x, int y, int length, bool vertical,
-                 bool enabled, int value, int limit, bool minus, bool plus)
+                 bool enabled, int value, int limit, bool minus, bool plus,
+                 TrimLatchMode latch, uint8_t toggleBits)
 {
+  const bool dual = latch == TrimLatchMode::DualToggle;
+  const bool binary = isTwoPositionTrim(latch);
   const auto accent = v12::theme.accent();
   const auto ink = enabled ? v12::theme.muted() : v12::theme.outline();
   // Leave the same number of blank rows on each side of the vertical readout.
@@ -306,22 +310,30 @@ void drawTrimRail(v12::Painter& ui, int x, int y, int length, bool vertical,
   if (vertical) ui.line(x, y + firstTick, x, y + length, ink);
   else ui.line(x, y, x + length, y, ink);
   tick(firstTick, 3, (vertical ? plus : minus) ? accent : ink);
-  tick(length / 2, 4, ink);
+  if (!binary && !dual) tick(length / 2, 4, ink);
   tick(length, 3, (vertical ? minus : plus) ? accent : ink);
-  if (enabled) {
+  const auto drawMarker = [&](int mark) {
+    if (vertical) ui.box(x - 4, y + mark - 2, 9, 5, accent, accent, 0, 1);
+    else ui.box(x + mark - 2, y - 4, 5, 9, accent, accent, 0, 1);
+  };
+  if (dual) {
+    if (toggleBits & 1) drawMarker(vertical ? length - 3 : 3);
+    if (toggleBits & 2) drawMarker(vertical ? 3 : length - 3);
+  } else if (enabled) {
     const int travel = length / 2 - 3;
     int offset = divRoundClosest(std::clamp(value, -limit, limit) * travel, limit);
     if (value && !offset) offset = value > 0 ? 1 : -1;
-    const int mark = length / 2 + (vertical ? -offset : offset);
-    if (vertical) ui.box(x - 4, y + mark - 2, 9, 5, accent, accent, 0, 1);
-    else ui.box(x + mark - 2, y - 4, 5, 9, accent, accent, 0, 1);
+    drawMarker(length / 2 + (vertical ? -offset : offset));
   }
 
   char reading[9] = "–";
   if (enabled) snprintf(reading, sizeof(reading), value ? "%+d" : "%d", value);
   const int labelX = vertical ? x - 15 : x < LCD_W / 2 ? x - 32 : x + length + 2;
   const int labelY = vertical ? y - trimReadingOffset : y - 6;
-  ui.label(labelX, labelY, 31, 12, reading, value ? accent : ink, FONT(XXS),
+  constexpr const char* dualText[] = {"OFF", "-", "+", "-+"};
+  const char* text = dual ? dualText[toggleBits] : binary ? (value > 0 ? "ON" : "OFF") : reading;
+  const bool highlight = dual ? toggleBits != 0 : binary ? value > 0 : value != 0;
+  ui.label(labelX, labelY, 31, 12, text, highlight ? accent : ink, FONT(XXS),
            LV_TEXT_ALIGN_CENTER);
 }
 
@@ -561,13 +573,16 @@ void V12NativeUI::drawControlMonitor(lv_draw_ctx_t* ctx)
   const auto trimRail = [&](int axis, int x, int y, bool vertical) {
     const int trim = inputMappingConvertMode(axis);
     const int mode = getRawTrimValue(phase, trim).mode;
+    const auto latch = getTrimLatchMode(phase, trim);
     const bool minus = trimDown(axis * 2);
     const bool plus = trimDown(axis * 2 + 1);
-    const bool threePositions = mode == TRIM_MODE_3POS;
-    const int limit = threePositions ? 1 : g_model.extendedTrims ? TRIM_EXTENDED_MAX : TRIM_MAX;
-    const int value = isTrimLatching(phase, trim) ? latchedTrimPosition(trim) :
-                      threePositions ? int(plus) - int(minus) : getTrimValue(phase, trim);
-    drawTrimRail(ui, x, y, plotSize - 1, vertical, mode != TRIM_MODE_NONE, value, limit, minus, plus);
+    const bool usesPositions = latch != TrimLatchMode::None || mode == TRIM_MODE_3POS;
+    const int limit = usesPositions ? 1 : g_model.extendedTrims ? TRIM_EXTENDED_MAX : TRIM_MAX;
+    const int value = latch != TrimLatchMode::None ? latchedTrimPosition(latch, trim) :
+                      usesPositions ? int(plus) - int(minus) : getTrimValue(phase, trim);
+    const uint8_t toggleBits = latch == TrimLatchMode::DualToggle ? latchedTrimToggleBits(trim) : 0;
+    drawTrimRail(ui, x, y, plotSize - 1, vertical, usesPositions || mode != TRIM_MODE_NONE,
+                 value, limit, minus, plus, latch, toggleBits);
   };
   trimRail(ADC_MAIN_LH, left, trimRailBottom, false);
   trimRail(ADC_MAIN_LV, 16, plotTop, true);

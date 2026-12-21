@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -41,6 +42,10 @@ struct hw_switch_def {
 };
 
 #include "simu_switches.inc"
+
+#if defined(V12_NATIVE_UI)
+static_assert(n_switches + MAX_FLEX_SWITCHES <= MIXSRC_FIRST_DUAL_TRIM - MIXSRC_FIRST_SWITCH);
+#endif
 
 int8_t switchesStates[MAX_SWITCHES];
 

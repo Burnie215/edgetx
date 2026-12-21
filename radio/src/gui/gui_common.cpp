@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
@@ -209,6 +210,17 @@ static bool isSourceTrimAvailable(int source) {
   return source < keysGetMaxTrims();
 }
 
+#if defined(V12_NATIVE_UI)
+static bool isSourceDualTrimAvailable(int direction)
+{
+  const int trim = direction / 2;
+  for (int phase = 0; phase < MAX_FLIGHT_MODES; ++phase) {
+    if (getTrimLatchMode(phase, trim) == TrimLatchMode::DualToggle) return true;
+  }
+  return false;
+}
+#endif
+
 static bool isSourceSwitchAvailable(int source) {
 #if defined(VOICE_CONTROL_SENSOR)
   // VGR/VFL have their own dedicated sources
@@ -292,7 +304,12 @@ static struct sourceAvailableCheck sourceChecks[] = {
   { MIXSRC_MIN, MIXSRC_MAX, SRC_MINMAX, sourceIsAvailable },
   { MIXSRC_FIRST_HELI, MIXSRC_LAST_HELI, SRC_HELI, isSourceHeliAvailable },
   { MIXSRC_FIRST_TRIM, MIXSRC_LAST_TRIM, SRC_TRIM, isSourceTrimAvailable },
+#if defined(V12_NATIVE_UI)
+  { MIXSRC_FIRST_SWITCH, MIXSRC_FIRST_DUAL_TRIM - 1, SRC_SWITCH, isSourceSwitchAvailable },
+  { MIXSRC_FIRST_DUAL_TRIM, MIXSRC_LAST_DUAL_TRIM, SRC_TRIM, isSourceDualTrimAvailable },
+#else
   { MIXSRC_FIRST_SWITCH, MIXSRC_LAST_SWITCH, SRC_SWITCH, isSourceSwitchAvailable },
+#endif
 #if defined(FUNCTION_SWITCHES)
   { MIXSRC_FIRST_CUSTOMSWITCH_GROUP, MIXSRC_LAST_CUSTOMSWITCH_GROUP, SRC_FUNC_SWITCH, isSourceFuncSwitchAvailable },
 #endif

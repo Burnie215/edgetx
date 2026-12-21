@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -31,6 +32,10 @@
 
 // generated switch structs
 #include "stm32_switches.inc"
+
+#if defined(V12_NATIVE_UI)
+static_assert(n_switches + MAX_FLEX_SWITCHES <= MIXSRC_FIRST_DUAL_TRIM - MIXSRC_FIRST_SWITCH);
+#endif
 
 #include <stdlib.h>
 

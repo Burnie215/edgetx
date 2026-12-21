@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
@@ -577,10 +578,19 @@ trim_t getRawTrimValue(uint8_t phase, uint8_t idx)
 }
 
 #if defined(V12_NATIVE_UI)
-bool isTrimLatching(uint8_t phase, uint8_t idx)
+TrimLatchMode getTrimLatchMode(uint8_t phase, uint8_t idx)
 {
-  return idx < trimLatchMaskWidth && (flightModeAddress(phase)->trimLatchMask & (1u << idx)) &&
-         getRawTrimValue(phase, idx).mode == TRIM_MODE_3POS;
+  const auto* flight = flightModeAddress(phase);
+  if (idx >= trimLatchMaskWidth || !(flight->trimLatchMask & (1u << idx)))
+    return TrimLatchMode::None;
+
+  // Keep valid stock trim modes and preserve r61/r63 models with no extension bits.
+  const bool extended = flight->trimExtendedLatchMask & (1u << idx);
+  switch (flight->trim[idx].mode) {
+    case TRIM_MODE_NONE: return extended ? TrimLatchMode::DualToggle : TrimLatchMode::Toggle;
+    case TRIM_MODE_3POS: return extended ? TrimLatchMode::TwoPosition : TrimLatchMode::ThreePosition;
+    default: return TrimLatchMode::None;
+  }
 }
 #endif
 

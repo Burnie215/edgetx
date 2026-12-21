@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
@@ -307,6 +308,9 @@ PACK(struct FlightModeData {
 #endif
   uint8_t fadeIn;
   uint8_t fadeOut;
+#if defined(V12_NATIVE_UI)
+  uint16_t trimExtendedLatchMask;
+#endif
   gvar_t gvars[MAX_GVARS] FUNC(gvar_is_active);
 });
 

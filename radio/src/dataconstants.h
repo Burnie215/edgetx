@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -578,6 +579,13 @@ enum MixSources {
   MIXSRC_INVERT SKIP,
   MIXSRC_VALUE SKIP,  // Special case to trigger source as value conversion
 };
+
+#if defined(V12_NATIVE_UI)
+// Use the V12's unused switch source slots so existing source IDs stay stable.
+constexpr int V12_DUAL_TRIM_COUNT = 4;
+constexpr int MIXSRC_LAST_DUAL_TRIM = MIXSRC_LAST_SWITCH;
+constexpr int MIXSRC_FIRST_DUAL_TRIM = MIXSRC_LAST_DUAL_TRIM - 2 * V12_DUAL_TRIM_COUNT + 1;
+#endif
 
 #define MIXSRC_LAST                 MIXSRC_LAST_GVAR
 #define INPUTSRC_FIRST              MIXSRC_FIRST_STICK

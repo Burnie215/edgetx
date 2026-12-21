@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -169,6 +170,11 @@ uint8_t find_sep(const char* val, uint8_t val_len)
 //
 static uint32_t r_mixSrcRaw(const YamlNode* node, const char* val, uint8_t val_len)
 {
+#if defined(V12_NATIVE_UI)
+    if (val_len == 4 && val[0] == 'D' && val[1] == 'T' &&
+        val[2] >= '1' && val[2] < '1' + V12_DUAL_TRIM_COUNT && (val[3] == '-' || val[3] == '+'))
+      return MIXSRC_FIRST_DUAL_TRIM + 2 * (val[2] - '1') + (val[3] == '+');
+#endif
     // TODO: parse switch name as well
     if (val_len > 0 && val[0] == 'I') {
         return yaml_str2uint(val+1, val_len-1) + MIXSRC_FIRST_INPUT;
@@ -331,6 +337,13 @@ static bool w_mixSrcRaw(const YamlNode* node, uint32_t val, yaml_writer_func wf,
 {
     const char* str = nullptr;
 
+#if defined(V12_NATIVE_UI)
+    if (val >= MIXSRC_FIRST_DUAL_TRIM && val <= MIXSRC_LAST_DUAL_TRIM) {
+      const auto key = val - MIXSRC_FIRST_DUAL_TRIM;
+      const char label[] = {'D', 'T', char('1' + key / 2), key % 2 ? '+' : '-'};
+      return wf(opaque, label, sizeof(label));
+    }
+#endif
     if (val == MIXSRC_NONE) {
 
       return wf(opaque, "NONE", 4);

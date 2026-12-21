@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified by the V12 Fusion project for release r64 (2026-12-21).
 # V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 """Exercise and count V12 controls using the simulator's normal key input."""
 
@@ -887,15 +888,18 @@ def verify_flight_gvars(sim, capture=lambda name: None):
 def set_trim_latch_fixture(settings):
     set_flight_gvars_fixture(settings)
     model = current_model(settings)
-    text = re.sub(r"^(?:mixData|disableThrottleWarning|switchWarning):[^\n]*\n"
+    text = re.sub(r"^(?:mixData|disableThrottleWarning|switchWarning|modelLSDisabled|logicalSw):[^\n]*\n"
                   r"(?: +[^\n]*\n)*", "", model.read_text(), flags=re.M)
     text = text.replace("flightModeData:\n   0:\n",
                         "flightModeData:\n   0:\n      trim:\n         0:\n            value: 17\n            mode: 0\n")
     text = text.replace("   1:\n      gvars:\n         0:\n            val: 23",
                         '   1:\n      swtch: "TrimEleUp"\n      gvars:\n         0:\n            val: 23')
-    text += "\ndisableThrottleWarning: 1\nmixData:\n"
+    text += ('\ndisableThrottleWarning: 1\nmodelLSDisabled: ON\n'
+             'logicalSw:\n   0:\n      func: FUNC_STICKY\n      def: "SD2,SD2"\n'
+             '      andsw: "NONE"\nmixData:\n')
     for channel, source, trigger in ((0, "T1", "NONE"), (1, "MAX", "TrimRudRight"),
-                                     (2, "MAX", "TrimRudLeft")):
+                                     (2, "MAX", "TrimRudLeft"), (3, "MAX", "L1"),
+                                     (4, "DT1-", "NONE"), (5, "DT1+", "NONE"), (6, "MAX", "NONE")):
         text += (f' -\n   destCh: {channel}\n   srcRaw: "{source}"\n   carryTrim: 1\n'
                  f'   weight: 100\n   swtch: "{trigger}"\n')
     for entry in model.parent.glob("model*.yml"):
@@ -942,10 +946,37 @@ def verify_trim_latch(sim, capture=lambda name: None):
             assert time.monotonic() < deadline, "The mixer did not see a stable trim release"
             time.sleep(0.03)
 
-    sim.focus_system_entry(1, 2)
-    sim.keys("Return", "Return")
-    sim.focus_list_row(5)
-    sim.keys("Return", "Return")
+    def open_rudder_trim():
+        sim.focus_system_entry(1, 2)
+        sim.keys("Return", "Return")
+        sim.focus_list_row(5)
+        sim.keys("Return", "Return")
+
+    def switch_models(target):
+        sim.focus_system_entry(1, 0)
+        sim.keys("Return")
+        row, _ = sim.list_cursor()
+        sim.focus_list_row(1 - row)
+        sim.keys("Return")
+        radio = sim.settings / "RADIO" / "radio.yml"
+        selected = re.compile(rf'^currModelFilename:\s*"?{re.escape(target)}"?\s*$', re.M)
+        assert selected.search(wait_for_model_write(radio, selected.search)), f"Model switch did not select {target}"
+
+    def restart_with_trim_held(position, dual=False):
+        sim.stop()
+        sim.start()
+        time.sleep(0.4)
+        with sim.held_trim(0, True):
+            deadline = time.monotonic() + 15
+            while read(mixer_started, 1) == b"\x00" and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert read(mixer_started, 1) == b"\x01", "The mixer did not start"
+            time.sleep(0.15)
+            expect(position)
+        if not dual:
+            wait_for_release()
+
+    open_rudder_trim()
     sim.focus_list_row(1)  # Existing momentary 3P
     sim.keys("Return")
     with sim.held_trim(0, True):
@@ -1010,33 +1041,147 @@ def verify_trim_latch(sim, capture=lambda name: None):
     expect(1)
     assert rudder_rail() == positive, "Controls did not retain the position after release"
 
-    sim.focus_system_entry(1, 0)
+    open_rudder_trim()
+    sim.focus_list_row(3)  # Two-position toggle
+    capture("trim-toggle-picker")
     sim.keys("Return")
-    row, _ = sim.list_cursor()
-    sim.focus_list_row(1 - row)
-    sim.keys("Return")
-    radio = sim.settings / "RADIO" / "radio.yml"
-    selected = re.compile(r'^currModelFilename:\s*"?model99\.yml"?\s*$', re.M)
-    assert selected.search(wait_for_model_write(radio, selected.search)), "Model switch did not select the fixture"
+    saved_toggle = re.compile(r"value: 17\s+mode: 31")
+    saved = wait_for_model_write(model, saved_toggle.search)
+    assert saved_toggle.search(saved) and matches.search(saved), "Toggle mode or original trim value was lost"
+    expect(-1, timeout=3)
+    wait_for_release()
+    with sim.held_trim(0, True, 1.1):
+        expect(1)
+    expect(1)
+    capture("trim-toggle-on")
+    sim.click_trim(0, True)
+    expect(-1)
+    with sim.held_trim(0, False, 1.1):
+        expect(1)
+    expect(1)
+    sim.click_trim(0, False)
+    expect(-1)
+    capture("trim-toggle-off")
+
+    sim.focus_system_entry(3, 0)
+    sim.keys("Return", "Right", "Right")
+    assert sim.active_tab(25, range(140, 260, 20)) == 2, "Controls did not open"
+    off_rail = rudder_rail()
+    sim.click_trim(0, True)
+    expect(1)
+    assert rudder_rail() != off_rail, "Controls did not redraw the toggle position"
+    capture("controls-trim-toggle-on")
+
+    switch_models("model99.yml")
     expect(0, timeout=3)  # The previous mixer outputs stay visible until the new model runs.
     wait_for_release()
     sim.click_trim(0, False)
     expect(-1)
 
-    sim.stop()
-    sim.start()
-    time.sleep(0.4)
-    with sim.held_trim(0, True):
-        deadline = time.monotonic() + 15
-        while read(mixer_started, 1) == b"\x00" and time.monotonic() < deadline:
-            time.sleep(0.1)
-        assert read(mixer_started, 1) == b"\x01", "The mixer did not start"
-        time.sleep(0.15)
-        expect(0)
-    wait_for_release()
+    restart_with_trim_held(0)
     sim.click_trim(0, True)
     expect(1)
     print("Trim latch: centered on model load and cold boot, including a trim held at startup", flush=True)
+
+    sim.keys("Escape", "Escape", "Escape")
+    switch_models(model.name)
+    expect(-1, timeout=3)
+    wait_for_release()
+    sim.click_trim(0, True)
+    expect(1)
+    restart_with_trim_held(-1)
+    sim.click_trim(0, True)
+    expect(1)
+    print("Trim toggle: both directions, long holds, Controls, source and switches, model load and cold boot passed",
+          flush=True)
+
+    def expect_sd(on):
+        actual = struct.unpack("<h", read(outputs + 6, 2))[0]
+        assert actual == (1024 if on else 0), f"Sticky switched by SD should be {'on' if on else 'off'}, got {actual}"
+
+    expect_sd(False)
+    for on in (True, False):
+        with sim.held_gimbal((323, 124), (323, 155)):
+            expect_sd(on)
+        with sim.held_gimbal((323, 155), (323, 124)):
+            expect_sd(on)
+    print("SD: a Sticky logical switch with SD down on both inputs toggled only on the press", flush=True)
+
+    def choose_extended_mode(row, stock_mode):
+        open_rudder_trim()
+        sim.focus_list_row(row)
+        sim.keys("Return")
+        pattern = re.compile(rf"value: 17\s+mode: {stock_mode}\b")
+        def mode_saved(text):
+            return (pattern.search(text) and matches.search(text) and
+                    re.search(r"^ {6}trimExtendedLatchMask: 1$", text, re.M))
+        assert mode_saved(wait_for_model_write(model, mode_saved)), "The extended trim mode did not save"
+
+    choose_extended_mode(4, 18)
+    wait_for_release()
+    sim.click_trim(0, False)
+    expect(-1)
+    sim.click_trim(0, False)
+    expect(-1)
+    with sim.held_trim(0, True, 1.1):
+        expect(1)
+    sim.click_trim(0, True)
+    expect(1)
+    capture("trim-two-position-on")
+    sim.click_trim(0, False)
+    expect(-1)
+    print("Two-position latching: each direction sets its own endpoint, including repeat presses", flush=True)
+
+    def expect_dual(minus, plus):
+        combined, sw_plus, sw_minus = struct.unpack("<3h", read(outputs, 6))
+        left, right = struct.unpack("<2h", read(outputs + 8, 4))
+        assert (combined, sw_minus, sw_plus, left, right) == (
+            1024 * (plus - minus), 1024 * minus, 1024 * plus,
+            1024 if minus else -1024, 1024 if plus else -1024,
+        ), f"Expected independent trim states {minus, plus}, got {combined, sw_minus, sw_plus, left, right}"
+
+    choose_extended_mode(5, 31)
+    time.sleep(0.15)
+    expect_dual(False, False)
+    with sim.held_trim(0, False):
+        expect_dual(True, False)
+        with sim.held_trim(0, True, 1.1):
+            expect_dual(True, True)
+        expect_dual(True, True)
+    expect_dual(True, True)
+    capture("trim-dual-both-on")
+    sim.click_trim(0, False)
+    expect_dual(False, True)
+    sim.click_trim(0, True)
+    expect_dual(False, False)
+
+    sim.open_setup("mixes")
+    sim.focus_list_row(6)
+    sim.keys("Return")
+    sim.focus_list_row(1)
+    sim.keys("Return")
+    sim.click_trim(0, True)
+    capture("trim-dual-source")
+    sim.keys("Return")
+    def positive_source_saved(text):
+        return 'srcRaw: "DT1+"' in yaml_entries(model, "mixData")[6]
+    assert positive_source_saved(wait_for_model_write(model, positive_source_saved)), (
+        "Moving the positive trim should select its independent mix source")
+    expect_dual(False, True)
+
+    switch_models("model99.yml")
+    expect(0, timeout=3)
+    switch_models(model.name)
+    time.sleep(0.4)
+    expect_dual(False, False)
+    sim.click_trim(0, False)
+    expect_dual(True, False)
+    restart_with_trim_held(0, dual=True)
+    expect_dual(False, False)
+    sim.click_trim(0, True)
+    expect_dual(False, True)
+    print("Dual trim toggles: all four states, overlapping presses, source selection, switches, model load and restart passed",
+          flush=True)
 
 
 def set_control_selection_fixture(settings):

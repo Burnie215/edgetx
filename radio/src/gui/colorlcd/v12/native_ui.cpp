@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 independent keyboard UI.
  * License GPLv2 or later, matching EdgeTX.
@@ -1670,9 +1671,14 @@ void V12NativeUI::activate()
     auto& flight = g_model.flightModeData[flightIndex];
     const int mode = trimModes[selection];
     const auto bit = 1u << trimIndex;
-    flight.trim[trimIndex].mode = mode == latchingTrimChoice ? TRIM_MODE_3POS : mode;
-    if (mode == latchingTrimChoice) flight.trimLatchMask |= bit;
+    const bool extended = mode == twoPositionTrimChoice || mode == dualToggleTrimChoice;
+    const bool latching = extended || mode == latchingTrimChoice || mode == toggleTrimChoice;
+    const bool stickPosition = mode == latchingTrimChoice || mode == twoPositionTrimChoice;
+    flight.trim[trimIndex].mode = latching ? (stickPosition ? TRIM_MODE_3POS : TRIM_MODE_NONE) : mode;
+    if (latching) flight.trimLatchMask |= bit;
     else flight.trimLatchMask &= ~bit;
+    if (extended) flight.trimExtendedLatchMask |= bit;
+    else flight.trimExtendedLatchMask &= ~bit;
     storageDirty(EE_MODEL);
     storageCheck(true);
     screen = Screen::FlightTrim;
@@ -2357,6 +2363,7 @@ void V12NativeUI::activate()
       for (auto& flight : g_model.flightModeData) {
         memclear(&flight.trim, sizeof(flight.trim));
         flight.trimLatchMask = 0;
+        flight.trimExtendedLatchMask = 0;
       }
       resetLatchedTrims();
       storageDirty(EE_MODEL);

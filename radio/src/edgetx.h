@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
@@ -311,8 +312,18 @@ int8_t getMovedSource(uint8_t min);
 trim_t getRawTrimValue(uint8_t phase, uint8_t idx);
 #if defined(V12_NATIVE_UI)
 constexpr uint8_t trimLatchMaskWidth = 6;
-bool isTrimLatching(uint8_t phase, uint8_t idx);
-int8_t latchedTrimPosition(uint8_t idx);
+enum class TrimLatchMode : uint8_t { None, ThreePosition, Toggle, TwoPosition, DualToggle };
+TrimLatchMode getTrimLatchMode(uint8_t phase, uint8_t idx);
+inline bool isTwoPositionTrim(TrimLatchMode mode)
+{
+  return mode == TrimLatchMode::Toggle || mode == TrimLatchMode::TwoPosition;
+}
+inline bool isTrimLatching(uint8_t phase, uint8_t idx)
+{
+  return getTrimLatchMode(phase, idx) != TrimLatchMode::None;
+}
+int8_t latchedTrimPosition(TrimLatchMode mode, uint8_t idx);
+uint8_t latchedTrimToggleBits(uint8_t idx);
 void resetLatchedTrims();
 #endif
 int getTrimValue(uint8_t phase, uint8_t idx);

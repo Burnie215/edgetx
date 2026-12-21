@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
@@ -748,8 +749,11 @@ bool getSwitch(swsrc_t swtch, uint8_t flags)
   else if (cs_idx <= SWSRC_LAST_TRIM) {
     uint8_t idx = cs_idx - SWSRC_FIRST_TRIM;
 #if defined(V12_NATIVE_UI)
-    if (isTrimLatching(mixerCurrentFlightMode, idx / 2)) {
-      result = latchedTrimPosition(idx / 2) == ((idx & 1) ? 1 : -1);
+    const auto latch = getTrimLatchMode(mixerCurrentFlightMode, idx / 2);
+    if (latch == TrimLatchMode::DualToggle) {
+      result = latchedTrimToggleBits(idx / 2) & (1u << (idx % 2));
+    } else if (latch != TrimLatchMode::None) {
+      result = latchedTrimPosition(latch, idx / 2) == ((idx & 1) ? 1 : -1);
     } else
 #endif
     {
@@ -882,9 +886,13 @@ swsrc_t getMovedSwitch()
     }
   }
 
-  // Trims: only detect trims configured as 3P
+  // Detect trims configured as switches.
   for (int i = 0; i < keysGetMaxTrims(); i++) {
-    if (getRawTrimValue(mixerCurrentFlightMode, i).mode == TRIM_MODE_3POS) {
+    bool configured = getRawTrimValue(mixerCurrentFlightMode, i).mode == TRIM_MODE_3POS;
+#if defined(V12_NATIVE_UI)
+    configured |= isTrimLatching(mixerCurrentFlightMode, i);
+#endif
+    if (configured) {
       uint8_t tidx = inputMappingConvertMode(i) * 2;
       if (trimDown(tidx)) result = SWSRC_FIRST_TRIM + i * 2;
       else if (trimDown(tidx+1)) result = SWSRC_FIRST_TRIM + i * 2 + 1;

@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -51,7 +52,12 @@ static inline void check_struct()
   CHKSIZE(GVarData, 7);
   CHKSIZE(RFAlarmData, 2);
   CHKSIZE(TrainerData, 16);
-  CHKSIZE(FlightModeData, 4 + 2 * MAX_GVARS + 2 * MAX_TRIMS + LEN_FLIGHT_MODE_NAME);
+#if defined(V12_NATIVE_UI)
+  constexpr auto flightModeExtensionSize = 2;
+#else
+  constexpr auto flightModeExtensionSize = 0;
+#endif
+  CHKSIZE(FlightModeData, 4 + 2 * MAX_GVARS + 2 * MAX_TRIMS + LEN_FLIGHT_MODE_NAME + flightModeExtensionSize);
   CHKSIZE(CustomFunctionData, 11);
 
 #if defined(PCBX7) || defined(PCBXLITE) || defined(PCBX9LITE) || defined(PCBN14)
@@ -130,7 +136,7 @@ static inline void check_struct()
 #elif defined(PCBST16) || defined(RADIO_T15PRO) || defined(RADIO_T15H7) || defined(RADIO_T18H7) || defined(RADIO_TX15) || defined(RADIO_GX15) || defined(RADIO_V15) || defined(RADIO_T22)
   CHKSIZE(ModelData, 7833);
 #elif defined(RADIO_V12) || defined(RADIO_GX10)
-  CHKSIZE(ModelData, 7832);
+  CHKSIZE(ModelData, 7832 + MAX_FLIGHT_MODES * flightModeExtensionSize);
 #elif defined(PCBC14) || defined(RADIO_H17)
   CHKSIZE(ModelData, 7765);
 #elif defined(PCBPA01)

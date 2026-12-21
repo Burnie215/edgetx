@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 screen layouts.
  * License GPLv2 or later, matching EdgeTX.
@@ -304,12 +305,22 @@ void drawFlightSummary(v12::Painter& ui, int flightIndex)
   const int limit = g_model.extendedTrims ? TRIM_EXTENDED_MAX : TRIM_MAX;
   for (int i = 0; i < std::min<int>(4, keysGetMaxTrims()); ++i) {
     const int y = 76 + i * 15;
-    const bool latching = isTrimLatching(flightIndex, i);
-    const int value = latching ? latchedTrimPosition(i) : getTrimValue(flightIndex, i);
+    const auto latch = getTrimLatchMode(flightIndex, i);
     ui.label(209, y, 24, 14, getAnalogShortLabel(i), v12::theme.text(), FONT(XXS));
+    if (latch == TrimLatchMode::DualToggle) {
+      const auto bits = latchedTrimToggleBits(i);
+      ui.label(235, y, 34, 14, bits & 1 ? "- ON" : "- OFF", v12::theme.text(), FONT(XXS));
+      ui.label(272, y, 34, 14, bits & 2 ? "+ ON" : "+ OFF", v12::theme.text(), FONT(XXS));
+      continue;
+    }
+    const bool latching = latch != TrimLatchMode::None;
+    const int value = latching ? latchedTrimPosition(latch, i) : getTrimValue(flightIndex, i);
     ui.positionTrack(234, y + 6, 39, latching ? 1 : limit, value);
     char text[12];
-    snprintf(text, sizeof(text), "%+d", latching ? value * 100 : value);
+    if (isTwoPositionTrim(latch))
+      snprintf(text, sizeof(text), "%s", value > 0 ? "ON" : "OFF");
+    else
+      snprintf(text, sizeof(text), "%+d", latching ? value * 100 : value);
     ui.label(276, y, 29, 14, text, v12::theme.text(), FONT(XXS), LV_TEXT_ALIGN_RIGHT);
   }
   ui.line(209, 141, 305, 141, v12::theme.outline());
@@ -1787,14 +1798,26 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
         if (mode == TRIM_MODE_NONE) source = "—";
         else if (mode == TRIM_MODE_3POS) source = "3P";
         else if (mode == latchingTrimChoice) source = "3L";
+        else if (mode == toggleTrimChoice) source = "2T";
+        else if (mode == twoPositionTrimChoice) source = "2L";
+        else if (mode == dualToggleTrimChoice) source = "2x2";
         else source = std::string(mode & 1 ? "+" : "=") + std::to_string(mode >> 1);
         const int x = trimColumn(trim);
         const bool numeric = mode != TRIM_MODE_NONE && mode != TRIM_MODE_3POS;
         ui.label(x, y + (numeric ? 1 : 5), 28, 10, source.c_str(), v12::theme.muted(),
                  FONT(XXS), LV_TEXT_ALIGN_CENTER);
         if (numeric) {
-          const auto value = std::to_string(mode == latchingTrimChoice ? latchedTrimPosition(trim) * 100 :
-                                            getTrimValue(index, trim));
+          const auto latch = getTrimLatchMode(index, trim);
+          std::string value;
+          if (latch == TrimLatchMode::DualToggle) {
+            constexpr const char* states[] = {"OFF", "-", "+", "-+"};
+            value = states[latchedTrimToggleBits(trim)];
+          } else if (isTwoPositionTrim(latch)) {
+            value = latchedTrimPosition(latch, trim) > 0 ? "ON" : "OFF";
+          } else {
+            value = std::to_string(latch == TrimLatchMode::ThreePosition ?
+                                   latchedTrimPosition(latch, trim) * 100 : getTrimValue(index, trim));
+          }
           ui.label(x, y + 11, 28, 10, value.c_str(), v12::theme.text(), FONT(XXS), LV_TEXT_ALIGN_CENTER);
         }
       }
@@ -1836,8 +1859,8 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
         const auto& data = flight.trim[trim];
         std::string name = "Trim " + std::to_string(trim + 1);
         const int mode = flightTrimMode(flightIndex, trim);
-        std::string value = mode == latchingTrimChoice ? "3P latching" :
-                            trimModeText(mode) + " / " + std::to_string(data.value);
+        std::string value = trimModeText(mode);
+        if (mode >= 0) value += " / " + std::to_string(data.value);
         ui.editorRow(y, selection == index, name.c_str(),
                     value.c_str(), false, true);
       }
@@ -1867,15 +1890,31 @@ void V12NativeUI::drawPage(lv_draw_ctx_t* ctx)
              trimIndex + 1);
     ui.title(title, "TRIM LINK AND VALUE");
     const auto& trim = g_model.flightModeData[flightIndex].trim[trimIndex];
-    const bool latching = isTrimLatching(flightIndex, trimIndex);
+    const auto latch = getTrimLatchMode(flightIndex, trimIndex);
     std::string mode = trimModeText(flightTrimMode(flightIndex, trimIndex));
     std::string value = std::to_string(trim.value);
     ui.valueRow(v12::ListMetrics::y(0), selection == 0, "Mode", mode.c_str(), false, true);
-    if (latching) {
-      const int position = latchedTrimPosition(trimIndex);
+    if (latch == TrimLatchMode::DualToggle) {
+      const auto bits = latchedTrimToggleBits(trimIndex);
+      ui.box(8, 92, 304, 112, v12::theme.panel(), v12::theme.outline(), 1, 4);
+      ui.label(17, 103, 284, 18, "INDEPENDENT TRIM TOGGLES", v12::theme.muted(), FONT(XXS));
+      dataCell(ui, 17, 140, 137, "TRIM -", bits & 1 ? "ON  +100%" : "OFF  -100%", bits & 1);
+      dataCell(ui, 166, 140, 137, "TRIM +", bits & 2 ? "ON  +100%" : "OFF  -100%", bits & 2);
+      return;
+    }
+    if (latch != TrimLatchMode::None) {
+      const int position = latchedTrimPosition(latch, trimIndex);
       const auto percentage = std::to_string(position * 100) + "%";
       ui.valueRow(v12::ListMetrics::y(1), false, "Position", percentage.c_str());
       ui.box(8, 105, 304, 99, v12::theme.panel(), v12::theme.outline(), 1, 4);
+      if (isTwoPositionTrim(latch)) {
+        const char* instruction = latch == TrimLatchMode::TwoPosition ? "TRIM - OFF / TRIM + ON" :
+                                  "PRESS EITHER SIDE TO TOGGLE";
+        ui.label(17, 114, 284, 18, instruction, v12::theme.muted(), FONT(XXS));
+        dataCell(ui, 17, 148, 137, "OFF", "-100%", position < 0);
+        dataCell(ui, 166, 148, 137, "ON", "+100%", position > 0);
+        return;
+      }
       ui.label(17, 114, 284, 18, "ONE POSITION PER PRESS", v12::theme.muted(), FONT(XXS));
       ui.positionTrack(35, 155, 250, 1, position);
       ui.label(19, 170, 61, 15, "-100%", position < 0 ? v12::theme.accent() : v12::theme.text());

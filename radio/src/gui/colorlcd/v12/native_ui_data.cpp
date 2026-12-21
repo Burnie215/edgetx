@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 model, library and SD operations.
  * License GPLv2 or later, matching EdgeTX.
@@ -32,6 +33,10 @@
 std::string V12NativeUI::sourceChoiceText(int value)
 {
   const int source = std::abs(value);
+  if (source >= MIXSRC_FIRST_DUAL_TRIM && source <= MIXSRC_LAST_DUAL_TRIM) {
+    const int key = source - MIXSRC_FIRST_DUAL_TRIM;
+    return std::string(value < 0 ? "-Trim " : "Trim ") + getTrimLabel(key / 2) + (key % 2 ? "+" : "-");
+  }
   if (source < MIXSRC_FIRST_TRIM || source > MIXSRC_LAST_TRIM)
     return getSourceString(value);
   return std::string(value < 0 ? "-Trim " : "Trim ") + getTrimLabel(source - MIXSRC_FIRST_TRIM);
@@ -111,11 +116,15 @@ bool V12NativeUI::sampleControlSelection(bool initial)
 
   for (int i = 0; i < keysGetMaxTrims(); ++i) {
     const int physical = 2 * inputMappingConvertMode(i);
+    const bool separate = i < V12_DUAL_TRIM_COUNT &&
+        getTrimLatchMode(mixerCurrentFlightMode, i) == TrimLatchMode::DualToggle;
     for (int direction = 0; direction < 2; ++direction) {
       auto& previous = capture.trimKeys[2 * i + direction];
       const bool pressed = trimDown(physical + direction);
-      if (!initial && pressed && !previous)
-        focus(source ? MIXSRC_FIRST_TRIM + i : SWSRC_FIRST_TRIM + 2 * i + direction);
+      if (!initial && pressed && !previous) {
+        const int trimSource = separate ? MIXSRC_FIRST_DUAL_TRIM + 2 * i + direction : MIXSRC_FIRST_TRIM + i;
+        focus(source ? trimSource : SWSRC_FIRST_TRIM + 2 * i + direction);
+      }
       previous = pressed;
     }
   }
@@ -493,13 +502,24 @@ void V12NativeUI::scanTrimModes()
         (mode >> 1) == flightIndex && mode != TRIM_MODE_3POS) continue;
     trimModes.push_back(mode);
   }
-  if (trimIndex < trimLatchMaskWidth) trimModes.push_back(latchingTrimChoice);
+  if (trimIndex < trimLatchMaskWidth) {
+    trimModes.push_back(latchingTrimChoice);
+    trimModes.push_back(toggleTrimChoice);
+    trimModes.push_back(twoPositionTrimChoice);
+    if (trimIndex < V12_DUAL_TRIM_COUNT) trimModes.push_back(dualToggleTrimChoice);
+  }
   trimModes.push_back(TRIM_MODE_NONE);
 }
 
 int V12NativeUI::flightTrimMode(int phase, int trim)
 {
-  return isTrimLatching(phase, trim) ? latchingTrimChoice : getRawTrimValue(phase, trim).mode;
+  switch (getTrimLatchMode(phase, trim)) {
+    case TrimLatchMode::Toggle: return toggleTrimChoice;
+    case TrimLatchMode::TwoPosition: return twoPositionTrimChoice;
+    case TrimLatchMode::DualToggle: return dualToggleTrimChoice;
+    case TrimLatchMode::ThreePosition: return latchingTrimChoice;
+    default: return getRawTrimValue(phase, trim).mode;
+  }
 }
 
 std::string V12NativeUI::trimModeText(int mode) const
@@ -507,6 +527,9 @@ std::string V12NativeUI::trimModeText(int mode) const
   if (mode == TRIM_MODE_NONE) return "Disabled";
   if (mode == TRIM_MODE_3POS) return "3-position";
   if (mode == latchingTrimChoice) return "3-position latching";
+  if (mode == toggleTrimChoice) return "2-position toggle";
+  if (mode == twoPositionTrimChoice) return "2-position latching";
+  if (mode == dualToggleTrimChoice) return "2x2-position toggle";
   if (flightIndex == 0) return "Own";
   return std::string(mode & 1 ? "+ FM" : "= FM") +
          std::to_string(mode >> 1);

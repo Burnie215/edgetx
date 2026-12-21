@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 independent keyboard UI.
  * License GPLv2 or later, matching EdgeTX.
@@ -499,6 +500,9 @@ class V12NativeUI
   int trimOriginalValue = 0;
   bool trimEditing = false;
   static constexpr int latchingTrimChoice = -1;
+  static constexpr int toggleTrimChoice = -2;
+  static constexpr int twoPositionTrimChoice = -3;
+  static constexpr int dualToggleTrimChoice = -4;
   static int flightTrimMode(int phase, int trim);
   std::vector<int> trimModes;
   int gvarIndex = 0;

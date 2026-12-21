@@ -2,9 +2,9 @@
 
 V12 Fusion is a community fork of EdgeTX pre‑3.0 for the HelloRadioSky V12. It uses the 320 × 240 display and 5D wheel for compact, single-screen settings, direct page navigation and live readouts where they help you make an adjustment.
 
-**First public release · r62**
+**Current release · r64**
 
-[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62-source-with-notices.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r62/EdgeTX-V12-Fusion-r62-with-notices.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r62)
+[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r64/EdgeTX-V12-Fusion-r64.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r64/EdgeTX-V12-Fusion-r64-source.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r64/EdgeTX-V12-Fusion-r64.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r64)
 
 ## Screenshots
 
@@ -26,7 +26,7 @@ These are r62 simulator captures at the radio's native resolution. Model names, 
 | --- | --- | --- |
 | ![Grouped mixer mappings and live output preview](docs/v12-fusion/screenshots/mixer.png) | ![Flight modes and their trim assignments](docs/v12-fusion/screenshots/flight-modes.png) | ![EdgeTX keyboard in the Fusion palette](docs/v12-fusion/screenshots/keyboard.png) |
 
-[Mix editor](docs/v12-fusion/screenshots/mixer-editor.png) · [Switch picker focused on a trim](docs/v12-fusion/screenshots/switch-picker.png)
+[Mix editor](docs/v12-fusion/screenshots/mixer-editor.png) · [Switch picker focused on a trim](docs/v12-fusion/screenshots/switch-picker.png) · [r64 independent trim toggles](docs/v12-fusion/screenshots/r64-dual-trims.png)
 
 ## What changes in the UI
 
@@ -41,7 +41,7 @@ The interface uses the existing EdgeTX model fields, mixer, RF modules and Lua r
 
 | Area | Firmware behavior |
 | --- | --- |
-| Three-position latching trims | A flight mode can configure a trim as a latching control. Each press advances one position between −100%, 0% and +100%. Mix sources and directional switches read that position. The mode is saved with the model and the position starts centered after a restart or model load. |
+| Trim switches | A flight mode can assign a trim to three-position latching, a two-position toggle, two-position latching with dedicated Off and On directions, or two independent toggles. Each independent toggle can be selected as its own source or switch. The mode is saved with the model. The two-position states start Off after a restart or model load. |
 | Module-bay SBUS trainer | In the module-bay SBUS trainer mode, with external RF disabled, the radio probes the S.Port and bay UART inputs and both polarities. It locks onto valid frames and displays the detected profile. |
 | Transmitter GPS on AUX1 | The V12 build includes the GPS driver. Once AUX1 is set to GPS, it accepts u-blox UBX and NMEA and exposes reception status and satellite detail to Lua. |
 | GPS model recovery | The firmware retains the last received model position and a short trail from GPS telemetry. The optional Sender GPS Lua tool shows the radio and model positions, direction, distance and offline map where map data is available. Model GPS history is stored per model on the SD card. |
@@ -50,20 +50,20 @@ The interface uses the existing EdgeTX model fields, mixer, RF modules and Lua r
 
 ## Install on the V12
 
-Back up the radio settings and SD card first. With the radio off, hold both horizontal trims inward while pressing Power to enter the V12 bootloader. Connect USB and copy the r62 `.uf2` to the bootloader's UF2 drive. Wait for the update to finish. Verify your model settings and channel outputs on the bench before flying. [EdgeTX V12 bootloader instructions](https://manual.edgetx.org/edgetx-how-to/access-dfu-and-bootloader-mode#helloradiosky-v12)
+Back up the radio settings and SD card first. With the radio off, hold both horizontal trims inward while pressing Power to enter the V12 bootloader. Connect USB and copy the r64 `.uf2` to the bootloader's UF2 drive. Wait for the update to finish. Verify your model settings and channel outputs on the bench before flying. [EdgeTX V12 bootloader instructions](https://manual.edgetx.org/edgetx-how-to/access-dfu-and-bootloader-mode#helloradiosky-v12)
 
-The public build was compiled for V12 and exercised in the simulator. The release includes the tested r62 binary and its SHA-256 checksum. The binary reports development revision `729ab833` in its version string. The public tag pins the source snapshot used for that build. Receiver, RF and trainer behavior depend on the connected hardware.
+The public build was compiled for V12 and exercised in the simulator. The release includes the tested r64 binary and its SHA-256 checksum. The binary reports development revision `729ab833` in its version string. The public tag pins the source snapshot used for that build. Receiver, RF and trainer behavior depend on the connected hardware.
 
 ## Build or apply the patch
 
-The r62 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r62-with-notices.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
+The r64 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r64.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
 
-To build from the published tag, clone the r62 source tag with its license notices and pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
+To build from the published tag, clone the r64 tag with its pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
 
 ```sh
-git clone --branch r62-source-notices --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
+git clone --branch r64 --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
 cd edgetx-v12
-EDGETX_VERSION_SUFFIX=v12-fusion-r62 cmake -S . -B build/v12-firmware -G Ninja \
+EDGETX_VERSION_SUFFIX=v12-fusion-r64 cmake -S . -B build/v12-firmware -G Ninja \
   -DEdgeTX_SUPERBUILD=OFF -DNATIVE_BUILD=OFF \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain/arm-none-eabi.cmake \
   -DPCB=V12 -DV12_NATIVE_UI=ON -DBOOTLOADER=ON -DCMAKE_BUILD_TYPE=Release
@@ -74,6 +74,6 @@ The output is `build/v12-firmware/firmware.uf2`. [Simulator build instructions](
 
 ## Credits and license
 
-V12 Fusion builds on [EdgeTX](https://github.com/EdgeTX/edgetx) and its contributors. This fork distributes EdgeTX and the V12 Fusion code under the [GNU General Public License, version 2](LICENSE). Individual files and bundled components retain their applicable notices. The [license and attribution notices](NOTICE.md) identify the source package for the r62 firmware.
+V12 Fusion builds on [EdgeTX](https://github.com/EdgeTX/edgetx) and its contributors. This fork distributes EdgeTX and the V12 Fusion code under the [GNU General Public License, version 2](LICENSE). Individual files and bundled components retain their applicable notices. The [license and attribution notices](NOTICE.md) identify the source packages for the published firmware.
 
 Some upstream icon assets were provided by [Icons8](https://icons8.com/). The upstream Lua documentation is supported by [GitBook](https://www.gitbook.com/).

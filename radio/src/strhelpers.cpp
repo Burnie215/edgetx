@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -670,6 +671,14 @@ char *getSourceString(char (&destRef)[L], mixsrc_t idx, bool defaultOnly)
     idx -= MIXSRC_FIRST_TRIM;
     char *pos = strAppend(dest, CHAR_TRIM, sizeof(CHAR_TRIM) - 1);
     strAppend(pos, getTrimLabel(idx, defaultOnly));
+#if defined(V12_NATIVE_UI)
+  } else if (idx >= MIXSRC_FIRST_DUAL_TRIM && idx <= MIXSRC_LAST_DUAL_TRIM) {
+    const int key = idx - MIXSRC_FIRST_DUAL_TRIM;
+    char* pos = strAppend(dest, CHAR_TRIM, sizeof(CHAR_TRIM) - 1);
+    pos = strAppend(pos, getTrimLabel(key / 2, defaultOnly));
+    *pos++ = key % 2 ? '+' : '-';
+    *pos = '\0';
+#endif
   } else if (idx <= MIXSRC_LAST_SWITCH) {
     idx -= MIXSRC_FIRST_SWITCH;
     char *pos = strAppend(dest, CHAR_SWITCH, sizeof(CHAR_SWITCH) - 1);

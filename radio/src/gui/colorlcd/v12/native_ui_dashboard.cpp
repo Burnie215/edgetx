@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* HelloRadio V12 dashboard and monitor pages. GPLv2 or later. */
 #include "native_ui.h"
 
@@ -1128,10 +1129,17 @@ bool V12NativeUI::drawDashboardPage(lv_draw_ctx_t* ctx)
         for (int i = 0; i < count; ++i) {
           const int x = 10 + i * width;
           const int y = pots ? bottomRail - 12 : bottomRail;
-          const int value = isTrimLatching(phase, i) ? latchedTrimPosition(i) * TRIM_MAX :
+          const auto latch = getTrimLatchMode(phase, i);
+          ui.line(x + 4, y, x + width - 4, y, v12::theme.outline());
+          if (latch == TrimLatchMode::DualToggle) {
+            const auto bits = latchedTrimToggleBits(i);
+            if (bits & 1) ui.box(x + 4, y - 3, 3, 7, v12::theme.accent(), v12::theme.accent());
+            if (bits & 2) ui.box(x + width - 6, y - 3, 3, 7, v12::theme.accent(), v12::theme.accent());
+            continue;
+          }
+          const int value = latch != TrimLatchMode::None ? latchedTrimPosition(latch, i) * TRIM_MAX :
                             std::clamp<int>(getTrimValue(phase, i), -TRIM_MAX, TRIM_MAX);
           const int mark = x + width / 2 + value * (width - 10) / (2 * TRIM_MAX);
-          ui.line(x + 4, y, x + width - 4, y, v12::theme.outline());
           ui.box(mark - 1, y - 3, 3, 7, v12::theme.accent(), v12::theme.accent());
         }
       }

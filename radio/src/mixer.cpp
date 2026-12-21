@@ -1,3 +1,4 @@
+/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
@@ -54,46 +55,83 @@ uint8_t s_mixer_first_run_done = false;
 namespace {
 
 std::atomic<int8_t> trimLatchPositions[MAX_TRIMS]{};
+std::atomic<bool> trimTogglePositions[MAX_TRIMS]{};
+std::atomic<uint8_t> trimDualToggleMasks[MAX_TRIMS]{};
 std::atomic<bool> trimLatchesResetPending{true};
+TrimLatchMode sampledTrimLatchModes[MAX_TRIMS]{};
 uint8_t trimLatchReleaseSamples[MAX_TRIMS]{};
+uint8_t trimDualReleaseSamples[MAX_TRIMS][2]{};
 constexpr uint8_t trimLatchReleaseThreshold = 3;
+
+bool latchPress(bool pressed, bool down, uint8_t& released)
+{
+  // Arm after a stable physical and debounced release, including at startup.
+  if (!pressed) {
+    if (released < trimLatchReleaseThreshold) released = down ? 0 : released + 1;
+    return false;
+  }
+  const bool armed = released == trimLatchReleaseThreshold;
+  released = 0;
+  return armed;
+}
 
 void updateLatchedTrims(uint8_t flightMode)
 {
   for (uint8_t trim = 0; trim < keysGetMaxTrims(); ++trim) {
     auto& releaseSamples = trimLatchReleaseSamples[trim];
-    if (!isTrimLatching(flightMode, trim)) {
+    const auto mode = getTrimLatchMode(flightMode, trim);
+    if (sampledTrimLatchModes[trim] != mode) {
+      sampledTrimLatchModes[trim] = mode;
       releaseSamples = 0;
-      continue;
+      trimDualReleaseSamples[trim][0] = trimDualReleaseSamples[trim][1] = 0;
     }
+    if (mode == TrimLatchMode::None) continue;
 
     const uint8_t key = inputMappingConvertMode(trim) * 2;
     const bool minus = keysGetTrimState(key);
     const bool plus = keysGetTrimState(key + 1);
-    if (!minus && !plus) {
-      // Require a physical release as well as a debounced release when
-      // starting up or entering a flight mode with latching enabled.
-      if (releaseSamples < trimLatchReleaseThreshold) {
-        if (!trimDown(key) && !trimDown(key + 1)) ++releaseSamples;
-        else releaseSamples = 0;
-      }
+    if (mode == TrimLatchMode::DualToggle) {
+      auto& samples = trimDualReleaseSamples[trim];
+      const bool left = latchPress(minus, trimDown(key), samples[0]);
+      const bool right = latchPress(plus, trimDown(key + 1), samples[1]);
+      if (left || right)
+        trimDualToggleMasks[trim].fetch_xor(uint8_t(left) | (uint8_t(right) << 1),
+                                           std::memory_order_relaxed);
       continue;
     }
-    if (releaseSamples == trimLatchReleaseThreshold && minus != plus) {
+    const bool fresh = latchPress(minus || plus, trimDown(key) || trimDown(key + 1), releaseSamples);
+    if (!fresh || minus == plus) continue;
+
+    if (isTwoPositionTrim(mode)) {
+      auto& on = trimTogglePositions[trim];
+      on.store(mode == TrimLatchMode::TwoPosition ? plus : !on.load(std::memory_order_relaxed),
+               std::memory_order_relaxed);
+    } else {
       auto& position = trimLatchPositions[trim];
       position.store(limit(-1, int(position.load(std::memory_order_relaxed)) + (plus ? 1 : -1), 1),
                      std::memory_order_relaxed);
     }
-    releaseSamples = 0;
   }
 }
 
 }  // namespace
 
-int8_t latchedTrimPosition(uint8_t idx)
+int8_t latchedTrimPosition(TrimLatchMode mode, uint8_t idx)
+{
+  if (mode == TrimLatchMode::DualToggle) {
+    const auto bits = latchedTrimToggleBits(idx);
+    return int(bits >> 1) - int(bits & 1);
+  }
+  const bool resetting = trimLatchesResetPending.load(std::memory_order_acquire);
+  if (isTwoPositionTrim(mode))
+    return !resetting && trimTogglePositions[idx].load(std::memory_order_relaxed) ? 1 : -1;
+  return resetting ? 0 : trimLatchPositions[idx].load(std::memory_order_relaxed);
+}
+
+uint8_t latchedTrimToggleBits(uint8_t idx)
 {
   return trimLatchesResetPending.load(std::memory_order_acquire) ? 0 :
-         trimLatchPositions[idx].load(std::memory_order_relaxed);
+         trimDualToggleMasks[idx].load(std::memory_order_relaxed);
 }
 
 void resetLatchedTrims()
@@ -522,10 +560,11 @@ getvalue_t _getValue(mixsrc_t i, bool* valid)
 
   else if (i <= MIXSRC_LAST_TRIM) {
     i -= MIXSRC_FIRST_TRIM;
-    if (getRawTrimValue(mixerCurrentFlightMode, i).mode == TRIM_MODE_3POS) {
 #if defined(V12_NATIVE_UI)
-      if (isTrimLatching(mixerCurrentFlightMode, i)) return RESX * latchedTrimPosition(i);
+    const auto latch = getTrimLatchMode(mixerCurrentFlightMode, i);
+    if (latch != TrimLatchMode::None) return RESX * latchedTrimPosition(latch, i);
 #endif
+    if (getRawTrimValue(mixerCurrentFlightMode, i).mode == TRIM_MODE_3POS) {
       // Trim set as 3POS toggle switch in FM
       uint8_t tidx = inputMappingConvertMode(i) * 2;
       if (trimDown(tidx)) return -RESX;
@@ -534,6 +573,14 @@ getvalue_t _getValue(mixsrc_t i, bool* valid)
     }
     return 8 * getTrimValue(mixerCurrentFlightMode, i);
   }
+#if defined(V12_NATIVE_UI)
+  else if (i >= MIXSRC_FIRST_DUAL_TRIM && i <= MIXSRC_LAST_DUAL_TRIM) {
+    const int key = i - MIXSRC_FIRST_DUAL_TRIM;
+    const bool enabled = getTrimLatchMode(mixerCurrentFlightMode, key / 2) == TrimLatchMode::DualToggle &&
+                         (latchedTrimToggleBits(key / 2) & (1u << (key % 2)));
+    return enabled ? RESX : -RESX;
+  }
+#endif
   else if (i >= MIXSRC_FIRST_SWITCH && i <= MIXSRC_LAST_SWITCH) {
     auto sw_idx = (uint8_t)(i - MIXSRC_FIRST_SWITCH);
 #if defined(FUNCTION_SWITCHES)
@@ -1307,7 +1354,10 @@ bool evalMixes(uint8_t tick10ms)
 #if defined(V12_NATIVE_UI)
   if (trimLatchesResetPending.load(std::memory_order_acquire)) {
     for (auto& position : trimLatchPositions) position.store(0, std::memory_order_relaxed);
+    for (auto& on : trimTogglePositions) on.store(false, std::memory_order_relaxed);
+    for (auto& bits : trimDualToggleMasks) bits.store(0, std::memory_order_relaxed);
     memclear(trimLatchReleaseSamples, sizeof(trimLatchReleaseSamples));
+    memclear(trimDualReleaseSamples, sizeof(trimDualReleaseSamples));
     trimLatchesResetPending.store(false, std::memory_order_release);
   }
 #endif
