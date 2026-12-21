@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -884,3 +883,5 @@ uint16_t simuGetAnalog(uint8_t idx)
 
 void simuTrace(const char* text) {}
 void simuLcdNotify() {}
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

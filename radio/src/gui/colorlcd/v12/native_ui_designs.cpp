@@ -261,9 +261,14 @@ bool V12NativeUI::drawDesignPage(lv_draw_ctx_t* ctx)
   if (active == Design::Native) return false;
 
   if (screen == Screen::Home) {
+    const auto* attitudeArea = v12::flightAttitudeArea(active);
+    if (attitudeArea && _lv_area_is_in(ctx->clip_area, attitudeArea, 0)) {
+      v12::drawFlightAttitude(ui, flightAttitude);
+      return true;
+    }
     const auto* model = modelCellManager.getCurrentModel();
     v12::drawDesignFlight(ui, model ? model->modelName : "NO MODEL", designHistory, mainViewCount(),
-                         flightVtx.channel());
+                         flightVtx.channel(), flightAttitude);
     return true;
   }
   if (screen == Screen::ChannelMonitor || screen == Screen::LogicalMonitor) {

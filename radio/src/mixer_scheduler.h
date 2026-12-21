@@ -52,11 +52,27 @@ void mixerSchedulerEnableTrigger();
 // Disable the timer trigger
 void mixerSchedulerDisableTrigger();
 
+// Re-enable the timer trigger after a mixer run, dropping a trigger that
+// came while the mixer was running (returns true if one was dropped)
+bool mixerSchedulerRearmTrigger();
+
+// A mixer run overran its period (a trigger was dropped)
+void mixerSchedulerOverrun();
+
+// Did the mixer overrun its period recently? Module sync then holds the plain
+// refresh rate instead of chasing the phase with shorter periods.
+bool mixerSchedulerIsOverloaded();
+
 // Trigger mixer from heartbeat interrupt 
 void mixerSchedulerSoftTrigger();
 
 // Fetch the current scheduling period
 uint16_t getMixerSchedulerPeriod();
+
+#if defined(V12_NATIVE_UI)
+// Time left in the current hardware timer cycle, in microseconds.
+uint16_t mixerSchedulerTimeToNextTrigger();
+#endif
 
 // Trigger mixer from an ISR
 void mixerSchedulerISRTrigger();
@@ -71,10 +87,16 @@ void mixerSchedulerISRTrigger();
 
 #define mixerSchedulerEnableTrigger()
 #define mixerSchedulerDisableTrigger()
+#define mixerSchedulerRearmTrigger() (false)
+#define mixerSchedulerOverrun()
+#define mixerSchedulerIsOverloaded() (false)
 
 #define mixerSchedulerSoftTrigger()
 
 #define getMixerSchedulerPeriod() (MIXER_SCHEDULER_DEFAULT_PERIOD_US)
+#if defined(V12_NATIVE_UI)
+inline uint16_t mixerSchedulerTimeToNextTrigger() { return getMixerSchedulerPeriod(); }
+#endif
 #define mixerSchedulerISRTrigger()
 
 #endif
@@ -82,3 +104,5 @@ void mixerSchedulerISRTrigger();
 // Wait for the scheduler timer to trigger
 // returns true if timeout, false otherwise
 bool mixerSchedulerWaitForTrigger(uint8_t timeoutMs);
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -273,6 +272,9 @@ static void trainer_check_module_sbus()
     return;
   }
 
+  // The mixer can still be deinitializing RF after its type was set to Off.
+  if (moduleState[EXTERNAL_MODULE].protocol != PROTOCOL_CHANNELS_NONE) return;
+
   const auto now = get_tmr10ms();
   if (!moduleSbusPowered) {
     // Keep the receiver powered when switching pins or polarity.
@@ -342,3 +344,5 @@ static void trainer_stop_module_sbus()
   sbus_trainer_mod_st = nullptr;
 }
 #endif
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

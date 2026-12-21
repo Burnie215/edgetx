@@ -1,4 +1,3 @@
--- V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 local navigation = ...
 local M = {}
 local directory = "/SCRIPTS/TXGPS/MAPS/"

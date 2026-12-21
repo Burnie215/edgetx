@@ -1,4 +1,3 @@
--- V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 local navigation = ...
 local M = {}
 local text = lcd.RGB(246, 243, 230)

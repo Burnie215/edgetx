@@ -93,6 +93,7 @@ class DesignCanvas
   const lv_color_t background, surface, selected, rule, muted, ink, accent, warning;
 
   void fill(DesignBox box, lv_color_t color, int corner = 0);
+  void colorRow(int x, int y, const lv_color_t* pixels, int width);
   void border(DesignBox box, lv_color_t color, int corner = 0);
   void line(int x, int y, int endX, int endY, lv_color_t color);
   void plotTrace(DesignBox box, const PlotPoint* points, int count, int width);

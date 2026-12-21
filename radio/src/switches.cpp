@@ -1,5 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -374,7 +372,7 @@ static uint64_t checkSwitchPosition(uint8_t idx, bool startup)
     if (startup || SWITCH_POSITION(index + 1) ||
         g_eeGeneral.switchesDelay == SWITCHES_DELAY_NONE ||
         (switchesMidposStart[idx] &&
-         (tmr10ms_t)(get_tmr10ms() - switchesMidposStart[idx]) >
+         (tmr10ms_t)(timersGet10msTick() - switchesMidposStart[idx]) >
          SWITCHES_DELAY())) {
       index += 1;
       result = ((MASK_CFN_TYPE)1 << index);
@@ -382,7 +380,7 @@ static uint64_t checkSwitchPosition(uint8_t idx, bool startup)
     } else {
       result = (switchesPos & ((MASK_CFN_TYPE)0x7 << index));
       if (!switchesMidposStart[idx]) {
-        switchesMidposStart[idx] = get_tmr10ms();
+        switchesMidposStart[idx] = timersGet10msTick();
       }
     }
     break;
@@ -429,10 +427,10 @@ void getSwitchesPosition(bool startup)
           potsPos[i] = (pos << 4) | pos;
         }
         else if (pos != previousPos) {
-          potsLastposStart[i] = get_tmr10ms();
+          potsLastposStart[i] = timersGet10msTick();
           potsPos[i] = (pos << 4) | previousStoredPos;
         } else if (g_eeGeneral.switchesDelay == SWITCHES_DELAY_NONE ||
-                   (tmr10ms_t)(get_tmr10ms() - potsLastposStart[i]) >
+                   (tmr10ms_t)(timersGet10msTick() - potsLastposStart[i]) >
                        SWITCHES_DELAY()) {
           potsLastposStart[i] = 0;
           potsPos[i] = (pos << 4) | pos;
@@ -1282,3 +1280,5 @@ void setAllPreflightSwitchStates()
   AUDIO_WARNING1();
   storageDirty(EE_MODEL);
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

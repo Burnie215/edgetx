@@ -24,7 +24,9 @@
 #include "hal/module_port.h"
 #include "hal/serial_driver.h"
 #include "pulses/modules_constants.h"
+#include "pulses/modules_helpers.h"
 #include "pulses/pulses.h"
+#include "trainer.h"
 #include "translations/translations.h"
 
 TEST(ports, softserialFallback)
@@ -56,6 +58,29 @@ TEST(ports, softserialFallback)
 }
 
 #if defined(HARDWARE_EXTERNAL_MODULE)
+#if defined(PCBV12)
+TEST(ports, ExternalRfReleasesSbusTrainerBeforeEnablingTheBay)
+{
+  MODEL_RESET();
+  modulePortInit();
+  stopTrainer();
+  auto& rf = moduleState[EXTERNAL_MODULE];
+  const auto savedRf = rf;
+  rf.protocol = PROTOCOL_CHANNELS_NONE;
+  g_model.trainerData.mode = TRAINER_MODE_MASTER_SBUS_EXTERNAL_MODULE;
+  checkTrainerSettings();
+  EXPECT_EQ(currentTrainerMode, TRAINER_MODE_MASTER_SBUS_EXTERNAL_MODULE);
+
+  setModuleType(EXTERNAL_MODULE, MODULE_TYPE_CROSSFIRE);
+  EXPECT_EQ(currentTrainerMode, 0xff);
+  EXPECT_FALSE(isTrainerValid());
+  EXPECT_EQ(g_model.moduleData[EXTERNAL_MODULE].type, MODULE_TYPE_CROSSFIRE);
+
+  stopTrainer();
+  rf = savedRf;
+}
+#endif
+
 TEST(ports, isPortUsed)
 {
   modulePortInit();
@@ -136,6 +161,7 @@ TEST(ports, deactivateRX_pxx1)
   EXPECT_FALSE(modulePortIsPortUsed(ETX_MOD_PORT_SPORT));
 }
 
+#if defined(MULTIMODULE)
 #include "pulses/multi.h"
 #include "telemetry/multi.h"
 
@@ -238,6 +264,7 @@ TEST(ports, boot_pxx1_multi)
   _deinitModuleDrv(EXTERNAL_MODULE);
   EXPECT_FALSE(modulePortIsPortUsed(ETX_MOD_PORT_SPORT));
 }
+#endif  // MULTIMODULE
 
 TEST(ports, isTelemAllowedOnBind)
 {
@@ -277,3 +304,5 @@ TEST(ports, isTelemAllowedOnBind)
   EXPECT_TRUE(isTelemAllowedOnBind(EXTERNAL_MODULE));
 }
 #endif
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -26,7 +26,7 @@ class FlightVtx {
   FlightVtx(const FlightVtx&) = delete;
   FlightVtx& operator=(const FlightVtx&) = delete;
 
-  void update(bool visible, uint32_t now);
+  void update(bool enabled);
   std::optional<VideoChannel> channel() const { return video; }
 
  private:
@@ -35,9 +35,6 @@ class FlightVtx {
   TelemetryQueue* queue = nullptr;
   const ModelCell* model = nullptr;
   int module = -1;
-  uint32_t lastRequest = 0;
-  uint32_t lastReport = 0;
-  bool pending = false;
 #endif
   std::optional<VideoChannel> video;
 };

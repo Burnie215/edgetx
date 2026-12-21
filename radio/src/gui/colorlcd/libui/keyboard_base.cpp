@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -211,3 +210,5 @@ void Keyboard::setField(FormField* newField, bool useTextArea)
   field = newField;
   fieldGroup = (lv_group_t*)lv_obj_get_group(obj);
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

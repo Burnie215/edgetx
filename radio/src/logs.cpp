@@ -21,6 +21,9 @@
 
 #include "edgetx.h"
 #include "ff.h"
+#if defined(V12_NATIVE_UI)
+#include <atomic>
+#endif
 
 #include "analogs.h"
 #include "switches.h"
@@ -37,15 +40,35 @@ static tmr10ms_t lastLogTime = 0;
 
 static timer_handle_t loggingTimer = TIMER_INITIALIZER;
 
-static void loggingTimerCb(timer_handle_t* timer)
+#if defined(V12_NATIVE_UI)
+static std::atomic<bool> logSamplePending{false};
+#endif
+
+static void writeLogSample()
 {
-  (void)timer;
   if (mixerTaskRunning()) {
     DEBUG_TIMER_START(debugTimerLoggingWakeup);
     logsWrite();
     DEBUG_TIMER_STOP(debugTimerLoggingWakeup);
   }
 }
+
+static void loggingTimerCb(timer_handle_t*)
+{
+#if defined(V12_NATIVE_UI)
+  // The software timer task also dispatches incoming CRSF frames.
+  logSamplePending.store(true, std::memory_order_relaxed);
+#else
+  writeLogSample();
+#endif
+}
+
+#if defined(V12_NATIVE_UI)
+void writePendingLogSample()
+{
+  if (logSamplePending.exchange(false, std::memory_order_relaxed)) writeLogSample();
+}
+#endif
 
 void loggingTimerStart(uint32_t period)
 {
@@ -144,6 +167,9 @@ const char * logsOpen()
 
 void logsClose()
 {
+#if defined(V12_NATIVE_UI)
+  logSamplePending.store(false, std::memory_order_relaxed);
+#endif
   if (g_oLogFile.obj.fs && sdMounted()) {
     if (f_close(&g_oLogFile) != FR_OK) {
       // close failed, forget file
@@ -371,3 +397,5 @@ void logsWrite()
     #endif
   }
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -157,3 +156,5 @@ static inline void check_struct()
 }
 #endif /* BACKUP */
 #endif /* !BOOT */
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 independent keyboard UI.
  * License GPLv2 or later, matching EdgeTX.
@@ -23,10 +22,6 @@
 #include "native_modal.h"
 #include "options.h"
 #include "view_text.h"
-#if defined(LUA)
-#include "standalone_lua.h"
-#endif
-
 // Only the model and storage backends are shared with EdgeTX. The V12 pages,
 // navigation, focus and drawing remain independent from its widget library.
 
@@ -70,6 +65,18 @@ V12NativeUI::V12NativeUI(lv_obj_t* parent)
   lv_obj_add_event_cb(canvas, destroyEvent, LV_EVENT_DELETE, this);
   // Keep alerts and user scripts above the page surface.
   lv_obj_move_background(canvas);
+  flightAttitudeTimer = lv_timer_create(
+      [](lv_timer_t* timer) {
+        auto* ui = static_cast<V12NativeUI*>(timer->user_data);
+        const auto layout = ui->design.active();
+        const auto* area = v12::flightAttitudeArea(layout);
+        if (ui->screen != Screen::Home || !area) return;
+        const auto attitude = v12::readFlightAttitude(layout);
+        if (attitude == ui->flightAttitude) return;
+        ui->flightAttitude = attitude;
+        lv_obj_invalidate_area(ui->canvas, area);
+      }, 20, this);
+  if (!v12::flightAttitudeArea(design.active())) lv_timer_pause(flightAttitudeTimer);
   refreshTimer = lv_timer_create(
       [](lv_timer_t* timer) {
         auto* ui = static_cast<V12NativeUI*>(timer->user_data);
@@ -78,8 +85,7 @@ V12NativeUI::V12NativeUI(lv_obj_t* parent)
         if (ui->textResult != TextResult::None)
           ui->finishTextKeyboard(ui->textResult == TextResult::Save);
 #if defined(LUA)
-        ui->flightVtx.update(ui->screen == Screen::Home && ui->design.active() == v12::Design::Fusion &&
-                                !StandaloneLuaWindow::instance(), lv_tick_get());
+        ui->flightVtx.update(ui->design.active() == v12::Design::Fusion);
 #endif
         if (ui->design.active() != v12::Design::Native) ui->designHistory.sample();
         const auto page = ui->isInlineOverlayScreen(ui->screen) ? ui->overlayBaseScreen : ui->screen;
@@ -153,6 +159,7 @@ void V12NativeUI::destroyEvent(lv_event_t* event)
     ui->backDeviceTools(true);
   if (ui->screen == Screen::Calibration) ui->closeCalibration();
   current = nullptr;
+  lv_timer_del(ui->flightAttitudeTimer);
   lv_timer_del(ui->refreshTimer);
   delete ui;
 }
@@ -215,6 +222,14 @@ void V12NativeUI::redraw()
     }
   }
   const auto page = isInlineOverlayScreen(screen) ? overlayBaseScreen : screen;
+  if (screen == Screen::Home && v12::flightAttitudeArea(design.active())) {
+    if (flightAttitudeTimer->paused) {
+      flightAttitude = v12::readFlightAttitude(design.active());
+      lv_timer_resume(flightAttitudeTimer);
+    }
+  } else {
+    lv_timer_pause(flightAttitudeTimer);
+  }
   if (page != Screen::Mixes) nextMixSample = mixHistoryCount = 0;
   const auto background = isMainView(page) ? v12::theme.dashboardBackground() : v12::theme.background();
   if (lv_obj_get_style_bg_color(canvas, LV_PART_MAIN).full != background.full)

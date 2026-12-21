@@ -211,6 +211,16 @@ void DesignCanvas::fill(DesignBox box, lv_color_t color, int corner)
   lv_draw_rect(ctx, &dsc, &area);
 }
 
+void DesignCanvas::colorRow(int x, int y, const lv_color_t* pixels, int width)
+{
+  const lv_area_t row{lv_coord_t(x), lv_coord_t(y), lv_coord_t(x + width - 1), lv_coord_t(y)};
+  lv_draw_sw_blend_dsc_t blend{};
+  blend.blend_area = &row;
+  blend.src_buf = pixels;
+  blend.opa = LV_OPA_COVER;
+  lv_draw_sw_blend(ctx, &blend);
+}
+
 void DesignCanvas::border(DesignBox box, lv_color_t color, int corner)
 {
   if (box.w <= 0 || box.h <= 0) return;

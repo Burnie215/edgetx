@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 independent keyboard UI.
  * License GPLv2 or later, matching EdgeTX.
@@ -390,6 +389,8 @@ class V12NativeUI
   Action pendingAction = Action::None;
   lv_obj_t* canvas = nullptr;
   lv_timer_t* refreshTimer = nullptr;
+  lv_timer_t* flightAttitudeTimer = nullptr;
+  v12::FlightAttitude flightAttitude;
   int selection = 0;
   int scroll = 0;
   int modelSelection = 0;

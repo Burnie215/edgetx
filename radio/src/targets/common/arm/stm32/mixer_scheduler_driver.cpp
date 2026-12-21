@@ -63,6 +63,32 @@ void mixerSchedulerDisableTrigger()
   MIXER_SCHEDULER_TIMER->DIER &= ~TIM_DIER_UIE; // disable interrupt
 }
 
+#if defined(V12_NATIVE_UI)
+uint16_t mixerSchedulerTimeToNextTrigger()
+{
+  const auto* timer = MIXER_SCHEDULER_TIMER;
+  const uint32_t end = timer->ARR + 1;
+  const uint32_t count = timer->CNT;
+  if (!(timer->CR1 & TIM_CR1_CEN) || (timer->SR & TIM_SR_UIF) ||
+      timer->CNT < count || count >= end)
+    return 0;
+  return end - count;
+}
+#endif
+
+bool mixerSchedulerRearmTrigger()
+{
+  // The interrupt stays disabled while the mixer runs (see the IRQ handler):
+  // a period boundary (or heartbeat) passed meanwhile only left UIF set.
+  // Clear it, so the next run starts on the next boundary instead of right
+  // away: an overloaded mixer runs every other period and leaves CPU time to
+  // the other tasks instead of taking all of it.
+  bool skipped = MIXER_SCHEDULER_TIMER->SR & TIM_SR_UIF;
+  MIXER_SCHEDULER_TIMER->SR = ~TIM_SR_UIF;       // rc_w0
+  MIXER_SCHEDULER_TIMER->DIER |= TIM_DIER_UIE;   // enable interrupt
+  return skipped;
+}
+
 void mixerSchedulerSoftTrigger() {
   // Generate a timer update event (TIM_EGR_UG) to reload the Prescaler and the repetition 
   // counter value immediately to avoid making FreeRTOS calls within this ISR:
@@ -83,3 +109,5 @@ extern "C" void MIXER_SCHEDULER_TIMER_IRQHandler(void)
   // trigger mixer start
   mixerSchedulerISRTrigger();
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

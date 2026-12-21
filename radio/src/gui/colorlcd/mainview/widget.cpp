@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -417,3 +416,5 @@ Widget* WidgetFactory::create(Window* parent, const rect_t& rect,
 
   return createNew(parent, rect, screenNum, zoneNum);
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -1271,3 +1270,5 @@ void strReplaceAll(std::string &str, const std::string &from,
     pos += to.length();
   }
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

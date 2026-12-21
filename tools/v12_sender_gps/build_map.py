@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 """Build the Sender GPS offline map from Natural Earth, OSM and GeoNames data."""
 
 import argparse

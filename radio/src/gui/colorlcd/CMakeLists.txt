@@ -1,5 +1,3 @@
-# Modified by the V12 Fusion project for release r69 (2026-12-21).
-# Modified by the V12 Fusion project for release r62 (2026-12-21).
 if(HARDWARE_KEYS)
   add_definitions(-DHARDWARE_KEYS)
 endif()
@@ -269,3 +267,5 @@ set(SRC ${SRC}
 )
 
 add_definitions(-DCOLORLCD)
+
+# Modified by the V12 Fusion project for release r73 (2026-12-21).

@@ -1,10 +1,10 @@
 # EdgeTX V12 Fusion
 
-V12 Fusion is a community fork of EdgeTX pre‑3.0 for the HelloRadioSky V12. It uses the 320 × 240 display and 5D wheel for compact, single-screen settings, direct page navigation and live readouts where they help you make an adjustment.
+V12 Fusion is a community fork based on EdgeTX 3.0 RC2 for the HelloRadioSky V12. It uses the 320 × 240 display and 5D wheel for compact, single-screen settings, direct page navigation and live readouts where they help you make an adjustment.
 
-**Current release · r69**
+**Current release · r73**
 
-[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r69/EdgeTX-V12-Fusion-r69.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r69/EdgeTX-V12-Fusion-r69-source.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r69/EdgeTX-V12-Fusion-r69.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r69)
+[Download firmware](https://github.com/Burnie215/edgetx/releases/download/r73/EdgeTX-V12-Fusion-r73.uf2) · [Download source with build submodules](https://github.com/Burnie215/edgetx/releases/download/r73/EdgeTX-V12-Fusion-r73-source.tar.gz) · [Download patch](https://github.com/Burnie215/edgetx/releases/download/r73/EdgeTX-V12-Fusion-r73.patch) · [Release notes and checksums](https://github.com/Burnie215/edgetx/releases/tag/r73)
 
 ## Screenshots
 
@@ -45,28 +45,30 @@ The interface uses the existing EdgeTX model fields, mixer, RF modules and Lua r
 | Module-bay SBUS trainer | In the module-bay SBUS trainer mode, with external RF disabled, the radio probes the S.Port and bay UART inputs and both polarities. It locks onto valid frames and displays the detected profile. |
 | Transmitter GPS on AUX1 | The V12 build includes the GPS driver. Once AUX1 is set to GPS, it accepts u-blox UBX and NMEA and exposes reception status and satellite detail to Lua. |
 | GPS model recovery | The firmware retains the last received model position and a short trail from GPS telemetry. The optional Sender GPS Lua tool shows the radio and model positions, direction, distance and offline map where map data is available. Model GPS history is stored per model on the SD card. |
+| Control timing | CRSF channel frames get priority over queued requests. The Flight dashboard observes VTX replies, and SD CSV writes run outside the mixer task. The EdgeTX 3.0 RC2 base includes mixer overrun recovery. |
 
 [Native UI architecture](V12_NATIVE_UI.md) · [Functional coverage and simulator checks](V12_FUNCTION_PARITY.md) · [Sender GPS setup and map data](tools/v12_sender_gps/README.md)
 
 ## Install on the V12
 
-Back up the radio settings and SD card first. With the radio off, hold both horizontal trims inward while pressing Power to enter the V12 bootloader. Connect USB and copy the r69 `.uf2` to the bootloader's UF2 drive. Wait for the update to finish. Verify your model settings and channel outputs on the bench before flying. [EdgeTX V12 bootloader instructions](https://manual.edgetx.org/edgetx-how-to/access-dfu-and-bootloader-mode#helloradiosky-v12)
+Back up the radio settings and SD card first. With the radio off, hold both horizontal trims inward while pressing Power to enter the V12 bootloader. Connect USB and copy the r73 `.uf2` to the bootloader's UF2 drive. Wait for the update to finish. Verify your model settings and channel outputs on the bench before flying. [EdgeTX V12 bootloader instructions](https://manual.edgetx.org/edgetx-how-to/access-dfu-and-bootloader-mode#helloradiosky-v12)
 
-The public build was compiled for V12 and exercised in the simulator. The release includes the tested r69 binary and its SHA-256 checksum. The binary reports development revision `729ab833` in its version string. The public tag pins the source snapshot used for that build. Receiver, RF and trainer behavior depend on the connected hardware.
+The public build was compiled for V12 and exercised in the simulator. The release includes the tested r73 binary and its SHA-256 checksum. The binary reports development revision `41a7ae4c` in its version string. The public tag adds documentation, screenshots and source modification notices to the build source. Receiver, RF and trainer behavior depend on the connected hardware.
 
 ## Build or apply the patch
 
-The r69 patch is based on [EdgeTX commit `37f5423205ba857e60514640a6fd8a172b07067e`](https://github.com/EdgeTX/edgetx/commit/37f5423205ba857e60514640a6fd8a172b07067e). Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r69.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
+The r73 patch is based on [EdgeTX `v3.0.0-rc2`](https://github.com/EdgeTX/edgetx/releases/tag/v3.0.0-rc2) at commit `651ae129c16fa3728cfe2afb116fabd6dec95067`. Apply the downloadable patch with `git apply EdgeTX-V12-Fusion-r73.patch` from that upstream commit. The patch contains the firmware changes, integration, optional Lua tool and tests. The release branch adds this README and its screenshots.
 
-To build from the published tag, clone the r69 tag with its pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
+To build from the published tag, clone the r73 tag with its pinned submodules, or extract the source archive above. Install the upstream build dependencies and ARM toolchain first. [EdgeTX developer documentation](https://edgetx.org/edgetx/latest/)
 
 ```sh
-git clone --branch r69 --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
+git clone --branch r73 --recurse-submodules https://github.com/Burnie215/edgetx.git edgetx-v12
 cd edgetx-v12
-EDGETX_VERSION_SUFFIX=v12-fusion-r69 cmake -S . -B build/v12-firmware -G Ninja \
+EDGETX_VERSION_TAG=3.0.0-rc2-v12-fusion-r73 cmake -S . -B build/v12-firmware -G Ninja \
   -DEdgeTX_SUPERBUILD=OFF -DNATIVE_BUILD=OFF \
   -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain/arm-none-eabi.cmake \
-  -DPCB=V12 -DV12_NATIVE_UI=ON -DBOOTLOADER=ON -DCMAKE_BUILD_TYPE=Release
+  -DPCB=V12 -DV12_NATIVE_UI=ON -DBOOTLOADER=ON \
+  -DDEFAULT_TEMPLATE_SETUP=21 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/v12-firmware --target firmware -j6
 ```
 

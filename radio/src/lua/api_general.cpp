@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -3878,3 +3877,5 @@ LROT_BEGIN(etxstr, NULL, 0)
   LROT_LUDENTRY( CHAR_CURVE, CHAR_CURVE )
 LROT_END(etxstr, NULL, 0)
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

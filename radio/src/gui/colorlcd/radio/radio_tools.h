@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -51,3 +50,5 @@ class RadioToolsPage : public PageGroupItem
   Window* window = nullptr;
   uint8_t linesCount = 0;
 };
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

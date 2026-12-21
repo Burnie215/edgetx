@@ -25,6 +25,8 @@ namespace {
 
 constexpr double degreesToRadians = 3.14159265358979323846 / 180.0;
 constexpr int firstY = 37;
+constexpr DesignBox fusionAttitudeBox{104, 35, 154, 129};
+constexpr DesignBox vectorAttitudeBox{57, 39, 201, 149};
 using Align = lv_text_align_t;
 constexpr auto center = LV_TEXT_ALIGN_CENTER;
 constexpr auto right = LV_TEXT_ALIGN_RIGHT;
@@ -119,12 +121,13 @@ std::optional<DesignPosition> position()
   return {};
 }
 
-std::optional<double> angle(const char* name)
+std::optional<float> angle(const char* name)
 {
   const auto value = reading(name);
   if (!value) return {};
-  if (value->unit == UNIT_RADIANS) return value->decimal() / degreesToRadians;
-  if (value->unit == UNIT_DEGREE) return value->decimal();
+  const auto decimal = static_cast<float>(value->decimal());
+  if (value->unit == UNIT_RADIANS) return decimal / static_cast<float>(degreesToRadians);
+  if (value->unit == UNIT_DEGREE) return decimal;
   return {};
 }
 
@@ -234,20 +237,18 @@ FlightData readFlight(std::optional<VideoChannel> video)
         data.rfPower = std::to_string(int(std::lround(power->decimal()))) +
                        (power->unit == UNIT_MILLIWATTS ? " mW" : " dBm");
     }
-    if (video) {
+    const auto channel = integerReading(STR_SENSOR_VTX_CHAN, UNIT_RAW);
+    const auto frequency = integerReading(STR_SENSOR_VTX_FREQ, UNIT_RAW);
+    if ((channel && *channel > 0) || (frequency && *frequency > 0)) {
+      data.videoLabel = "VTX";
+      const auto band = textReading(STR_SENSOR_VTX_BAND);
+      if (!band.empty()) data.videoLabel += " " + band;
+      if (channel && *channel > 0) data.videoLabel += " CH" + std::to_string(*channel);
+      if (frequency && *frequency > 0) data.videoValue = std::to_string(*frequency) + " MHz";
+    } else if (video) {
       data.videoLabel = video->band ? "VTX B" + std::to_string(video->band) : "VTX";
       if (video->channel) data.videoLabel += " CH" + std::to_string(video->channel);
       if (video->frequency) data.videoValue = std::to_string(video->frequency) + " MHz";
-    } else {
-      const auto channel = integerReading(STR_SENSOR_VTX_CHAN, UNIT_RAW);
-      const auto frequency = integerReading(STR_SENSOR_VTX_FREQ, UNIT_RAW);
-      if ((channel && *channel > 0) || (frequency && *frequency > 0)) {
-        data.videoLabel = "VTX";
-        const auto band = textReading(STR_SENSOR_VTX_BAND);
-        if (!band.empty()) data.videoLabel += " " + band;
-        if (channel && *channel > 0) data.videoLabel += " CH" + std::to_string(*channel);
-        if (frequency && *frequency > 0) data.videoValue = std::to_string(*frequency) + " MHz";
-      }
     }
   }
   data.gpsPosition = position();
@@ -340,18 +341,9 @@ void dial(DesignCanvas& ui, int x, int y, int radius, const std::string& label,
   if (progress) ui.text(x - 24, y + 23, 48, unit(progress, "%"), ui.muted, DesignFont::Small, center);
 }
 
-struct Attitude {
-  std::optional<double> roll, pitch;
-};
-
-Attitude readAttitude()
-{
-  return {angle(STR_SENSOR_ROLL), angle(STR_SENSOR_PITCH)};
-}
-
 enum class HorizonStyle { PitchLadder, ReferenceLine };
 
-void fillShadedHorizon(DesignCanvas& ui, DesignBox field, double sn, double cs, double pitchOffset,
+void fillShadedHorizon(DesignCanvas& ui, DesignBox field, float sn, float cs, float pitchOffset,
                        lv_color_t sky, lv_color_t ground)
 {
   // Shade by distance from the horizon, so the lit edges rotate with the scene.
@@ -362,31 +354,44 @@ void fillShadedHorizon(DesignCanvas& ui, DesignBox field, double sn, double cs, 
   const std::array<lv_color_t, 8> colors{
       shade(sky, -62), shade(sky, -26), shade(sky, 5), shade(sky, 42),
       shade(ground, 37), shade(ground, 3), shade(ground, -26), shade(ground, -67)};
+  if (std::abs(sn) < .001f) {
+    // At level or inverted bank, adjacent rows share each horizontal band.
+    int from = field.y;
+    for (int y = field.y; y <= field.bottom(); ++y) {
+      const float height = (y - (field.y + field.h / 2)) * cs - pitchOffset;
+      const auto band = std::upper_bound(boundaries.begin(), boundaries.end(), height);
+      const auto color = colors[band - boundaries.begin()];
+      const float nextHeight = height + cs;
+      if (y == field.bottom() || band != std::upper_bound(boundaries.begin(), boundaries.end(), nextHeight)) {
+        ui.fill({field.x, from, field.w, y + 1 - from}, color);
+        from = y + 1;
+      }
+    }
+    return;
+  }
+  std::array<lv_color_t, LCD_W> pixels;
+  const float inverseSin = 1.f / sn;
   const int end = field.right() + 1;
   for (int y = field.y; y <= field.bottom(); ++y) {
-    const double height = (y - (field.y + field.h / 2)) * cs - pitchOffset;
-    if (std::abs(sn) < .001) {
-      const auto band = std::upper_bound(boundaries.begin(), boundaries.end(), height);
-      ui.fill({field.x, y, field.w, 1}, colors[band - boundaries.begin()]);
-      continue;
-    }
+    const float height = (y - (field.y + field.h / 2)) * cs - pitchOffset;
     int from = field.x;
     const int direction = sn > 0 ? -1 : 1;
     int color = sn > 0 ? int(boundaries.size()) : 0;
     for (size_t i = 0; i < boundaries.size(); ++i, color += direction) {
       const int threshold = sn > 0 ? boundaries[color - 1] : boundaries[color];
-      const double boundary = field.center() + (height - threshold) / sn;
-      const double firstRight = sn > 0 ? std::floor(boundary) + 1 : std::ceil(boundary);
-      const int to = int(std::clamp(firstRight, double(field.x), double(end)));
-      ui.fill({from, y, to - from, 1}, colors[color]);
+      const float boundary = field.center() + (height - threshold) * inverseSin;
+      const float firstRight = sn > 0 ? std::floor(boundary) + 1 : std::ceil(boundary);
+      const int to = int(std::clamp(firstRight, float(field.x), float(end)));
+      std::fill(pixels.begin() + (from - field.x), pixels.begin() + (to - field.x), colors[color]);
       from = to;
       if (from == end) break;
     }
-    if (from < end) ui.fill({from, y, end - from, 1}, colors[color]);
+    std::fill(pixels.begin() + (from - field.x), pixels.begin() + field.w, colors[color]);
+    ui.colorRow(field.x, y, pixels.data(), field.w);
   }
 }
 
-void horizon(DesignCanvas& ui, DesignBox box, const Attitude& attitude,
+void horizon(DesignCanvas& ui, DesignBox box, const FlightAttitude& attitude,
              HorizonStyle style = HorizonStyle::PitchLadder)
 {
   const bool ladder = style == HorizonStyle::PitchLadder;
@@ -405,21 +410,21 @@ void horizon(DesignCanvas& ui, DesignBox box, const Attitude& attitude,
   } else {
     // Betaflight reports positive pitch for nose-down. The horizon moves
     // opposite to the aircraft's roll and pitch.
-    const double bank = -*attitude.roll * degreesToRadians;
-    const double sn = std::sin(bank), cs = std::cos(bank);
-    constexpr double pixelsPerDegree = 2.0;
-    const double pitchDegrees = std::clamp(-*attitude.pitch, -90.0, 90.0);
-    const double offset = pitchDegrees * pixelsPerDegree;
+    const float bank = -*attitude.roll * static_cast<float>(degreesToRadians);
+    const float sn = std::sin(bank), cs = std::cos(bank);
+    constexpr float pixelsPerDegree = 2.f;
+    const float pitchDegrees = std::clamp(-*attitude.pitch, -90.f, 90.f);
+    const float offset = pitchDegrees * pixelsPerDegree;
     const int top = box.y + 5, bottom = box.bottom() - 5;
     if (ladder) {
       for (int y = top; y <= bottom; ++y) {
-        const double distance = (y - cy) * cs - offset;
-        if (std::abs(sn) < .001) {
+        const float distance = (y - cy) * cs - offset;
+        if (std::abs(sn) < .001f) {
           ui.fill({left, y, edge - left + 1, 1}, distance < 0 ? sky : ground);
         } else {
-          const double boundary = cx + distance / sn;
-          const double firstRight = sn > 0 ? std::floor(boundary) + 1 : std::ceil(boundary);
-          const int split = int(std::clamp(firstRight, double(left), double(edge + 1)));
+          const float boundary = cx + distance / sn;
+          const float firstRight = sn > 0 ? std::floor(boundary) + 1 : std::ceil(boundary);
+          const int split = int(std::clamp(firstRight, float(left), float(edge + 1)));
           ui.fill({left, y, split - left, 1}, sn > 0 ? ground : sky);
           ui.fill({split, y, edge - split + 1, 1}, sn > 0 ? sky : ground);
         }
@@ -428,7 +433,7 @@ void horizon(DesignCanvas& ui, DesignBox box, const Attitude& attitude,
         return x >= left && x <= edge && y >= top && y <= bottom;
       };
       for (int degrees = -90; degrees <= 90; degrees += 10) {
-        const double vertical = (pitchDegrees - degrees) * pixelsPerDegree;
+        const float vertical = (pitchDegrees - degrees) * pixelsPerDegree;
         const int width = degrees == 0 ? 44 : degrees % 20 == 0 ? 24 : 15;
         const auto px = [&](int x) { return cx + int(std::lround(x * cs - vertical * sn)); };
         const auto py = [&](int x) { return cy + int(std::lround(x * sn + vertical * cs)); };
@@ -696,7 +701,7 @@ void positionReadout(DesignCanvas& ui, int x, int y, int width, const FlightData
   ui.text(x, y + 13, width, data.gps, ui.accent, DesignFont::Label);
 }
 
-void vector(DesignCanvas& ui, const FlightData& data)
+void vector(DesignCanvas& ui, const FlightData& data, const FlightAttitude& attitude)
 {
   paintChamfer(ui, {10, 39, 43, 149}, 5, ui.surface, ui.muted);
   ui.text(14, 44, 34, "BAT", ui.ink, DesignFont::Small);
@@ -711,13 +716,7 @@ void vector(DesignCanvas& ui, const FlightData& data)
   ui.text(14, 160, 34, "LINK %", ui.ink, DesignFont::Small);
   ui.text(14, 172, 34, unit(data.percent, "%"), ui.accent, DesignFont::Small);
 
-  const DesignBox attitude{57, 39, 201, 149};
-  ui.frame(attitude);
-  horizon(ui, attitude, readAttitude());
-  ui.line(153, 44, 159, 51, ui.ink);
-  ui.line(159, 51, 165, 44, ui.ink);
-  ui.line(130, 45, 133, 50, ui.ink);
-  ui.line(183, 45, 180, 50, ui.ink);
+  drawFlightAttitude(ui, attitude);
   paintChamfer(ui, {263, 39, 46, 149}, 5, ui.surface, ui.muted);
   ui.text(267, 44, 38, "ALT m", ui.ink, DesignFont::Small, center);
   const int current = 113;
@@ -861,7 +860,8 @@ void rail(DesignCanvas& ui, const FlightData& data, const DesignFlightHistory& h
   trace(ui, {92, 74, 221, 138}, history, true);
 }
 
-void fusion(DesignCanvas& ui, const FlightData& data, const std::string& model)
+void fusion(DesignCanvas& ui, const FlightData& data, const std::string& model,
+            const FlightAttitude& attitude)
 {
   const auto panel = theme.panel();
   const auto outline = ui.rule;
@@ -892,25 +892,7 @@ void fusion(DesignCanvas& ui, const FlightData& data, const std::string& model)
     ui.text(14, 128, 79, data.radio, labelInk, DesignFont::Label);
   }
 
-  const DesignBox attitude{104, 35, 154, 129};
-  frame(attitude);
-  const auto orientation = readAttitude();
-  horizon(ui, {108, 49, 146, 99}, orientation, HorizonStyle::ReferenceLine);
-  ui.text(112, 40, 78, "ATTITUDE", labelInk, DesignFont::Small);
-  if (const auto yaw = angle(STR_SENSOR_YAW)) {
-    const int degrees = (int(std::lround(*yaw)) % 360 + 360) % 360;
-    ui.text(180, 40, 69, "YAW " + std::to_string(degrees) + "°", ui.ink, DesignFont::Small, right);
-  }
-  const auto signedAngle = [](std::optional<double> angle) {
-    if (!angle) return std::string("--");
-    const int degrees = std::lround(*angle);
-    return (degrees > 0 ? "+" : "") + std::to_string(degrees) + "°";
-  };
-  ui.line(181, 149, 181, 158, outline);
-  ui.text(112, 149, 28, "ROLL", labelInk, DesignFont::Small);
-  ui.text(140, 147, 36, signedAngle(orientation.roll), ui.ink, DesignFont::Label, right);
-  ui.text(187, 149, 32, "PITCH", labelInk, DesignFont::Small);
-  ui.text(219, 147, 30, signedAngle(orientation.pitch), ui.ink, DesignFont::Label, right);
+  drawFlightAttitude(ui, attitude);
 
   frame({263, 35, 49, 129});
   ui.text(268, 41, 39, "ALT m", labelInk, DesignFont::Small, center);
@@ -952,6 +934,55 @@ void fusion(DesignCanvas& ui, const FlightData& data, const std::string& model)
 
 }  // namespace
 
+FlightAttitude readFlightAttitude(Design design)
+{
+  return {angle(STR_SENSOR_ROLL), angle(STR_SENSOR_PITCH),
+          design == Design::Fusion ? angle(STR_SENSOR_YAW) : std::nullopt};
+}
+
+const lv_area_t* flightAttitudeArea(Design design)
+{
+  static const lv_area_t fusion{fusionAttitudeBox.x, fusionAttitudeBox.y,
+                               fusionAttitudeBox.right(), fusionAttitudeBox.bottom()};
+  static const lv_area_t vector{vectorAttitudeBox.x, vectorAttitudeBox.y,
+                               vectorAttitudeBox.right(), vectorAttitudeBox.bottom()};
+  if (design == Design::Fusion) return &fusion;
+  if (design == Design::Vector) return &vector;
+  return nullptr;
+}
+
+void drawFlightAttitude(DesignCanvas& ui, const FlightAttitude& attitude)
+{
+  if (ui.style == Design::Vector) {
+    ui.frame(vectorAttitudeBox);
+    horizon(ui, vectorAttitudeBox, attitude);
+    ui.line(153, 44, 159, 51, ui.ink);
+    ui.line(159, 51, 165, 44, ui.ink);
+    ui.line(130, 45, 133, 50, ui.ink);
+    ui.line(183, 45, 180, 50, ui.ink);
+    return;
+  }
+
+  ui.fill(fusionAttitudeBox, theme.panel());
+  ui.border(fusionAttitudeBox, ui.rule);
+  horizon(ui, {108, 49, 146, 99}, attitude, HorizonStyle::ReferenceLine);
+  ui.text(112, 40, 78, "ATTITUDE", ui.muted, DesignFont::Small);
+  if (attitude.yaw) {
+    const int degrees = (int(std::lround(*attitude.yaw)) % 360 + 360) % 360;
+    ui.text(180, 40, 69, "YAW " + std::to_string(degrees) + "°", ui.ink, DesignFont::Small, right);
+  }
+  const auto signedAngle = [](std::optional<float> angle) {
+    if (!angle) return std::string("--");
+    const int degrees = std::lround(*angle);
+    return (degrees > 0 ? "+" : "") + std::to_string(degrees) + "°";
+  };
+  ui.line(181, 149, 181, 158, ui.rule);
+  ui.text(112, 149, 28, "ROLL", ui.muted, DesignFont::Small);
+  ui.text(140, 147, 36, signedAngle(attitude.roll), ui.ink, DesignFont::Label, right);
+  ui.text(187, 149, 32, "PITCH", ui.muted, DesignFont::Small);
+  ui.text(219, 147, 30, signedAngle(attitude.pitch), ui.ink, DesignFont::Label, right);
+}
+
 const DesignFlightSample& DesignFlightHistory::at(int index) const
 {
   return samples[(write + capacity - count + index) % capacity];
@@ -976,7 +1007,7 @@ void DesignFlightHistory::sample()
 
 void drawDesignFlight(DesignCanvas& ui, const std::string& model,
                       const DesignFlightHistory& history, int pages,
-                      std::optional<VideoChannel> video)
+                      std::optional<VideoChannel> video, const FlightAttitude& attitude)
 {
   const auto data = readFlight(video);
   const bool fusionLayout = ui.style == Design::Fusion;
@@ -984,12 +1015,12 @@ void drawDesignFlight(DesignCanvas& ui, const std::string& model,
   pagesFor(ui.style).header(ui, "FLIGHT", voltage, mainViewTabs(pages, 0, fusionLayout));
   switch (ui.style) {
     case Design::Orbit: orbit(ui, data, model); break;
-    case Design::Vector: vector(ui, data); break;
+    case Design::Vector: vector(ui, data, attitude); break;
     case Design::Pulse: pulse(ui, data, history, model); break;
     case Design::Atlas: atlas(ui, data, history); break;
     case Design::Stack: stack(ui, data); break;
     case Design::Rail: rail(ui, data, history, model); break;
-    case Design::Fusion: fusion(ui, data, model); break;
+    case Design::Fusion: fusion(ui, data, model, attitude); break;
     default: break;
   }
 }

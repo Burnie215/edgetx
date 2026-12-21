@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -48,3 +47,5 @@ const char* trainerModuleSbusProfile();
 
 // Allows notifications on trainer setting change (old_mode, new_mode)
 void trainerSetChangeCb(void (*changeCb)(uint8_t, uint8_t));
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

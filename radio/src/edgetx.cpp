@@ -1,5 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -856,7 +854,7 @@ static void checkFailsafe()
   for (int i=0; i<NUM_MODULES; i++) {
 #if defined(MULTIMODULE)
     // use delayed check for MPM
-    if (isModuleMultimodule(i)) break;
+    if (isModuleMultimodule(i)) continue;
 #endif
     if (isModuleFailsafeAvailable(i)) {
       ModuleData & moduleData = g_model.moduleData[i];
@@ -1319,6 +1317,7 @@ void edgeTxClose(uint8_t shutdown)
 
   watchdogSuspend(2000/*20s*/);
   suspendI2CTasks = true;
+  suspendUISpecialFunctions(true);
 
   if (shutdown) {
     pulsesStop();
@@ -1409,6 +1408,8 @@ void edgeTxResume()
 #endif
 
   referenceSystemAudioFiles();
+
+  suspendUISpecialFunctions(false);
 }
 
 #define INSTANT_TRIM_MARGIN 10 /* around 1% */
@@ -1642,6 +1643,9 @@ uint8_t startOptions = 0;
 void edgeTxInit()
 {
   TRACE("edgeTxInit");
+
+  // the simulator can be restarted after edgeTxClose()
+  suspendUISpecialFunctions(false);
 
 #if defined(COLORLCD)
   // SD_CARD_PRESENT() does not work properly on most
@@ -2394,3 +2398,5 @@ bool validateSFGV(CustomFunctionData* cfn)
 
   return rv;
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

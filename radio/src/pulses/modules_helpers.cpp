@@ -21,6 +21,10 @@
 
 #include "edgetx.h"
 
+#if defined(PCBV12)
+#include "trainer.h"
+#endif
+
 #if defined(EXTERNAL_ANTENNA)
 bool isExternalAntennaEnabled()
 {
@@ -115,6 +119,13 @@ uint8_t getMaxRxNum(uint8_t idx)
 
 void setModuleType(uint8_t moduleIdx, uint8_t moduleType)
 {
+#if defined(PCBV12)
+  // Both functions use the bay power and serial port. Release the trainer
+  // while the mixer still sees external RF disabled.
+  if (moduleIdx == EXTERNAL_MODULE && moduleType != MODULE_TYPE_NONE &&
+      currentTrainerMode == TRAINER_MODE_MASTER_SBUS_EXTERNAL_MODULE)
+    stopTrainer();
+#endif
   ModuleData & moduleData = g_model.moduleData[moduleIdx];
   memclear(&moduleData, sizeof(ModuleData));
   moduleData.type = moduleType;
@@ -135,3 +146,5 @@ void setModuleType(uint8_t moduleIdx, uint8_t moduleType)
   else
     resetAccessAuthenticationCount();
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

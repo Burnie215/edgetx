@@ -1,4 +1,3 @@
--- V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 -- TNS|Sender GPS|TNE
 local navigationChunk = loadScript("/SCRIPTS/TXGPS/navigation.lua")
 local navigation = navigationChunk and navigationChunk()

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -3057,3 +3056,5 @@ bool w_userdata_value(void* user, uint8_t* data, uint32_t bitoffs,
   if (!ud) return false;
   return yaml_output_string(ud->value.c_str(), ud->value.size(), wf, opaque, true);
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -475,3 +474,5 @@ void runFatalErrorScreen(const char* message)
     return false;
   }, true);
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -193,3 +192,5 @@ void POPUP_BUBBLE(const char* message, uint32_t timeout, coord_t width, coord_t 
   new BubbleDialog(message, timeout, width, y);
 #endif
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

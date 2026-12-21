@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r69 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -20,6 +19,8 @@
  * GNU General Public License for more details.
  */
 
+#include <algorithm>
+
 #include "gtest/gtest.h"
 #include "gtests.h"
 #include "telemetry/telemetry.h"
@@ -28,6 +29,12 @@
 
 #if defined(V12_NATIVE_UI) && defined(CROSSFIRE) && defined(LUA)
 #include "gui/colorlcd/v12/flight_vtx.h"
+#include "hal/module_port.h"
+#include "os/async.h"
+#include "os/timer_native_impl.h"
+#include "pulses/crossfire.h"
+
+#include <future>
 #endif
 
 #if defined(CROSSFIRE)
@@ -75,7 +82,129 @@ TEST(Crossfire, PackNominalRadioPulseWidths)
 }
 
 #if defined(V12_NATIVE_UI) && defined(LUA)
-TEST(Crossfire, FlightDashboardReadsOnlyReadyAnalogVideoChannel)
+TEST(Crossfire, StaleRxCallbackReleasesTelemetryPollingFlag)
+{
+  extern volatile uint8_t _telemetryIsPolling;
+  auto* driver = pulsesGetModuleDriver(INTERNAL_MODULE);
+  const auto savedDriver = *driver;
+  const auto savedPolling = _telemetryIsPolling;
+  *driver = {};
+  _telemetryIsPolling = false;
+  std::promise<bool> done;
+  auto future = done.get_future();
+
+  timer_queue::instance().start();
+  telemetryFrameTrigger_ISR(INTERNAL_MODULE, &CrossfireDriver);
+  async_call([](void* context, uint32_t) {
+    static_cast<std::promise<bool>*>(context)->set_value(_telemetryIsPolling);
+  }, nullptr, &done, 0);
+  const bool completed = future.wait_for(std::chrono::seconds(3)) == std::future_status::ready;
+  timer_queue::destroy();
+  *driver = savedDriver;
+  _telemetryIsPolling = savedPolling;
+
+  ASSERT_TRUE(completed);
+  EXPECT_FALSE(future.get());
+}
+
+TEST(Crossfire, V12PrioritisesControlOverQueuedToolTraffic)
+{
+  MODEL_RESET();
+  constexpr auto module = INTERNAL_MODULE;
+  auto* portState = modulePortGetState(module);
+  const auto savedPortState = *portState;
+  const auto savedModuleState = moduleState[module];
+  const auto savedStatus = crossfireModuleStatus[module];
+  const auto savedBuffer = outputTelemetryBuffer;
+
+  struct Wire {
+    uint32_t baudrate = 921600;
+    std::array<uint8_t, MODULE_BUFFER_SIZE> bytes{};
+    uint32_t length = 0;
+  } wire;
+  etx_serial_driver_t driver{};
+  driver.getBaudrate = [](void* ctx) { return static_cast<Wire*>(ctx)->baudrate; };
+  driver.sendBuffer = [](void* ctx, const uint8_t* data, uint32_t length) {
+    auto& wire = *static_cast<Wire*>(ctx);
+    wire.length = length;
+    std::copy_n(data, length, wire.bytes.begin());
+  };
+  etx_module_port_t port{};
+  port.type = ETX_MOD_TYPE_SERIAL;
+  port.dir_flags = ETX_MOD_DIR_TX_RX | ETX_MOD_FULL_DUPLEX;
+  port.drv.serial = &driver;
+  portState->tx = {&port, &wire};
+  moduleState[module].mode = MODULE_MODE_NORMAL;
+  moduleState[module].counter = CRSF_FRAME_MODELID_SENT;
+  crossfireModuleStatus[module].queryCompleted = true;
+  crossfireModuleStatus[module].isELRS = true;
+  crossfireModuleStatus[module].major = 3;
+  crossfireModuleStatus[module].minor = 3;
+  g_model.moduleData[module].crsf.crsfArmingMode = ARMING_MODE_CH5;
+
+  int16_t channels[MAX_OUTPUT_CHANNELS]{};
+  uint8_t buffer[MODULE_BUFFER_SIZE]{};
+  const auto send = [&] {
+    CrossfireDriver.sendPulses(portState, buffer, channels, CROSSFIRE_CHANNELS_COUNT);
+  };
+  const auto queue = [] {
+    outputTelemetryBuffer.reset();
+    const uint8_t frame[] = {MODULE_ADDRESS, 8, 0x7a, 0xc8, RADIO_ADDRESS,
+                             0x30, 0, 88, 88};
+    for (auto byte : frame) outputTelemetryBuffer.pushByte(byte);
+    outputTelemetryBuffer.pushByte(crc8(frame + 2, sizeof(frame) - 2));
+    outputTelemetryBuffer.setDestination(0);
+  };
+
+  outputTelemetryBuffer.reset();
+  send();  // Settle the one-shot model ID handshake.
+  queue();
+  send();
+  EXPECT_EQ(wire.length, 37u);
+  EXPECT_EQ(wire.bytes[2], CHANNELS_ID);
+  EXPECT_EQ(wire.bytes[26], crc8(wire.bytes.data() + 2, 24));
+  EXPECT_EQ(wire.bytes[29], 0x7a);
+  EXPECT_EQ(wire.bytes[36], crc8(wire.bytes.data() + 29, 7));
+  EXPECT_TRUE(outputTelemetryBuffer.isAvailable());
+
+  wire.baudrate = 57600;
+  queue();
+  send();
+  EXPECT_EQ(wire.length, 27u);
+  EXPECT_EQ(wire.bytes[2], CHANNELS_ID);
+  EXPECT_FALSE(outputTelemetryBuffer.isAvailable());
+  wire.baudrate = 921600;
+  send();
+  EXPECT_EQ(wire.length, 37u);
+  EXPECT_TRUE(outputTelemetryBuffer.isAvailable());
+
+  port.dir_flags = ETX_MOD_DIR_TX_RX;
+  channels[4] = 900;  // Armed in ELRS CH5 mode.
+  queue();
+  send();
+  EXPECT_EQ(wire.length, 27u);
+  EXPECT_EQ(wire.bytes[2], CHANNELS_ID);
+  EXPECT_FALSE(outputTelemetryBuffer.isAvailable());
+  g_model.moduleData[module].crsf.crsfArmingMode = ARMING_MODE_SWITCH;
+  g_model.moduleData[module].crsf.crsfArmingTrigger = SWSRC_ON;
+  channels[4] = -900;
+  send();
+  EXPECT_EQ(wire.length, 27u);
+  EXPECT_EQ(wire.bytes[2], CHANNELS_ID);
+  EXPECT_FALSE(outputTelemetryBuffer.isAvailable());
+  g_model.moduleData[module].crsf.crsfArmingTrigger = SWSRC_NONE;
+  send();
+  EXPECT_EQ(wire.length, 10u);
+  EXPECT_EQ(wire.bytes[2], 0x7a);
+  EXPECT_TRUE(outputTelemetryBuffer.isAvailable());
+
+  *portState = savedPortState;
+  moduleState[module] = savedModuleState;
+  crossfireModuleStatus[module] = savedStatus;
+  outputTelemetryBuffer = savedBuffer;
+}
+
+TEST(Crossfire, FlightDashboardObservesAnalogVideoWithoutSendingPackets)
 {
   MODEL_RESET();
   telemetryQueuesInit();
@@ -90,19 +219,15 @@ TEST(Crossfire, FlightDashboardReadsOnlyReadyAnalogVideoChannel)
   outputTelemetryBuffer.reset();
 
   v12::FlightVtx vtx;
-  vtx.update(false, 900);
+  vtx.update(false);
+  for (int refresh = 0; refresh < 100; ++refresh) vtx.update(true);
   EXPECT_TRUE(outputTelemetryBuffer.isAvailable());
-  vtx.update(true, 1000);
-  EXPECT_EQ(outputTelemetryBuffer.size, 10);
-  EXPECT_EQ(outputTelemetryBuffer.data[2], 0x7a);  // MSP read
-  EXPECT_EQ(outputTelemetryBuffer.data[7], 88);    // VTX_CONFIG
-  EXPECT_EQ(outputTelemetryBuffer.data[9], crc8(outputTelemetryBuffer.data + 2, 7));
-  outputTelemetryBuffer.reset();
+  EXPECT_FALSE(vtx.channel().has_value());
 
   // Length, CRSF extended header, MSPv1 header, then eight config bytes.
   uint8_t response[] = {15, 0x7b, 0xea, 0xc8, 0x30, 8, 88, 3, 5, 5, 1, 0, 0xae, 0x16, 1};
   pushTelemetryDataToQueues(response, sizeof(response));
-  vtx.update(true, 1100);
+  vtx.update(true);
   const auto analog = vtx.channel();
   EXPECT_TRUE(analog.has_value());
   if (analog) {
@@ -110,24 +235,21 @@ TEST(Crossfire, FlightDashboardReadsOnlyReadyAnalogVideoChannel)
     EXPECT_EQ(analog->channel, 5);
     EXPECT_EQ(analog->frequency, 5806);
   }
-  vtx.update(true, 6000);
-  outputTelemetryBuffer.reset();
   response[7] = 5;  // MSP video device (digital)
   pushTelemetryDataToQueues(response, sizeof(response));
-  vtx.update(true, 6100);
+  vtx.update(true);
   EXPECT_FALSE(vtx.channel().has_value());
 
-  vtx.update(true, 11000);
-  outputTelemetryBuffer.reset();
   response[7] = 4;
   pushTelemetryDataToQueues(response, sizeof(response));
-  vtx.update(true, 11100);
+  vtx.update(true);
   EXPECT_TRUE(vtx.channel().has_value());
-  vtx.update(true, 23200);
+  telemetryStreaming = 0;
+  vtx.update(true);
   EXPECT_FALSE(vtx.channel().has_value());
 
-  vtx.update(false, 24000);
-  outputTelemetryBuffer.reset();
+  vtx.update(false);
+  EXPECT_TRUE(outputTelemetryBuffer.isAvailable());
   moduleState[INTERNAL_MODULE].protocol = internalProtocol;
   moduleState[EXTERNAL_MODULE].protocol = externalProtocol;
   moduleState[INTERNAL_MODULE].mode = internalMode;
@@ -495,3 +617,5 @@ TEST(Crossfire, frameParser_droppedBytes)
 #endif // HARDWARE_EXTERNAL_MODULE
 #endif
 
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

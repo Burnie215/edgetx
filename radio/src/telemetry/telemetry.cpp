@@ -201,7 +201,7 @@ void telemetryStart()
 
 void telemetryStop()
 {
-  if (!timer_is_created(&telemetryTimer)) {
+  if (timer_is_created(&telemetryTimer)) {
     timer_stop(&telemetryTimer);
   }
 }
@@ -210,7 +210,10 @@ static volatile bool _poll_frame_queued[NUM_MODULES] = {false};
 
 static void _poll_frame(void *pvParameter1, uint32_t ulParameter2)
 {
-  _telemetryIsPolling = true;
+  const struct Polling {
+    Polling() { _telemetryIsPolling = true; }
+    ~Polling() { _telemetryIsPolling = false; }
+  } polling;
 
   auto drv = (const etx_proto_driver_t*)pvParameter1;
   auto module = (uint8_t)ulParameter2;
@@ -243,8 +246,6 @@ static void _poll_frame(void *pvParameter1, uint32_t ulParameter2)
     uint8_t& rxBufferCount = getTelemetryRxBufferCount(module);
     drv->processFrame(ctx, frame, frame_len, rxBuffer, &rxBufferCount);
   }
-
-  _telemetryIsPolling = false;
 }
 
 void telemetryFrameTrigger_ISR(uint8_t module, const etx_proto_driver_t* drv)
@@ -558,6 +559,14 @@ void ModuleSyncStatus::invalidate() {
 
 uint16_t ModuleSyncStatus::getAdjustedRefreshRate()
 {
+  // While the mixer overruns its period (and drops triggers), the module
+  // reports frames as late: correcting that lag shortens the next period and
+  // makes the next overrun certain. Keep the plain rate until the mixer fits.
+  if (mixerSchedulerIsOverloaded()) {
+    currentLag = 0;
+    return refreshRate;
+  }
+
   int16_t lag = currentLag;
   int32_t newRefreshRate = refreshRate;
 
@@ -600,3 +609,5 @@ void ModuleSyncStatus::getRefreshString(char * statusText)
 #endif
   tmp = strAppend(tmp, "us");
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

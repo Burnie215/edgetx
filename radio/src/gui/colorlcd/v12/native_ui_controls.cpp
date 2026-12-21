@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /* HelloRadio V12 hardware input and function switch settings. GPLv2 or later. */
 #include "native_ui.h"
 

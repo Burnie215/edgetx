@@ -25,6 +25,18 @@ inline DesignTabs mainViewTabs(int count, int active, bool numberedWidgets)
 
 struct DesignPosition { int32_t latitude, longitude; };
 
+struct FlightAttitude {
+  std::optional<float> roll, pitch, yaw;
+  bool operator==(const FlightAttitude& other) const
+  {
+    return roll == other.roll && pitch == other.pitch && yaw == other.yaw;
+  }
+};
+
+FlightAttitude readFlightAttitude(Design design);
+const lv_area_t* flightAttitudeArea(Design design);
+void drawFlightAttitude(DesignCanvas& ui, const FlightAttitude& attitude);
+
 struct DesignFlightSample {
   uint32_t time = 0;
   std::optional<DesignPosition> gps;
@@ -51,6 +63,6 @@ class DesignFlightHistory
 
 void drawDesignFlight(DesignCanvas& ui, const std::string& model,
                       const DesignFlightHistory& history, int pages,
-                      std::optional<VideoChannel> video);
+                      std::optional<VideoChannel> video, const FlightAttitude& attitude);
 
 }  // namespace v12

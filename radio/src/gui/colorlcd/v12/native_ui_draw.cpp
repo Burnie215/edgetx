@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * HelloRadio V12 screen layouts.
  * License GPLv2 or later, matching EdgeTX.

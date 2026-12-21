@@ -1,4 +1,3 @@
-# Modified by the V12 Fusion project for release r62 (2026-12-21).
 option(UNEXPECTED_SHUTDOWN "Enable the Unexpected Shutdown screen" ON)
 option(PXX1 "PXX1 protocol support" ON)
 option(PXX2 "PXX2 protocol support" OFF)
@@ -198,3 +197,5 @@ endif()
 
 # Make malloc() thread-safe
 add_definitions(-DTHREADSAFE_MALLOC)
+
+# Modified by the V12 Fusion project for release r73 (2026-12-21).

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -797,3 +796,5 @@ enum Functions {
   FUNC_MAX SKIP = FUNC_TEST
 #endif
 };
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

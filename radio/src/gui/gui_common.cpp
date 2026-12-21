@@ -1,5 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -1653,3 +1651,5 @@ uint8_t MODULE_OPTION_ROW(uint8_t moduleIdx)
     return 0;
   return MULTIMODULE_OPTIONS_ROW(moduleIdx);
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

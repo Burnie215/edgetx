@@ -1,5 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -482,7 +480,8 @@ inline bool isFunctionActive(uint8_t func)
   return globalFunctionsContext.isFunctionActive(func) || modelFunctionsContext.isFunctionActive(func);
 }
 void evalFunctions(CustomFunctionData * functions, CustomFunctionsContext & functionsContext);
-void evalUIFunctions(CustomFunctionData * functions, CustomFunctionsContext & functionsContext);
+void evalUISpecialFunctions(bool runActions);
+void suspendUISpecialFunctions(bool suspend);
 inline void customFunctionsReset()
 {
   globalFunctionsContext.reset();
@@ -904,3 +903,5 @@ int pwrDelayToYaml(int delay);
 
 void calcBacklightValue(int16_t source);
 void calcVolumeValue(int16_t source);
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

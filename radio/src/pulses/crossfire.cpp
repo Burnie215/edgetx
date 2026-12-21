@@ -94,6 +94,12 @@ uint8_t createCrossfireModelIDFrame(uint8_t moduleIdx, uint8_t * frame)
   return buf - frame;
 }
 
+static uint32_t crossfireChannelValue(const int16_t* pulses, int channel)
+{
+  return limit(0, CROSSFIRE_CENTER + (CROSSFIRE_CENTER_CH_OFFSET(channel) * 4) / 5 +
+                      (pulses[channel] * 4) / 5, 2 * CROSSFIRE_CENTER);
+}
+
 // Range for pulses (channels output) is [-1024:+1024]
 uint8_t createCrossfireChannelsFrame(uint8_t moduleIdx, uint8_t * frame, int16_t * pulses)
 {
@@ -115,7 +121,7 @@ uint8_t createCrossfireChannelsFrame(uint8_t moduleIdx, uint8_t * frame, int16_t
   uint32_t bits = 0;
   uint8_t bitsavailable = 0;
   for (int i=0; i<CROSSFIRE_CHANNELS_COUNT; i++) {
-    uint32_t val = limit(0, CROSSFIRE_CENTER + (CROSSFIRE_CENTER_CH_OFFSET(i) * 4) / 5 + (pulses[i] * 4) / 5, 2 * CROSSFIRE_CENTER);
+    uint32_t val = crossfireChannelValue(pulses, i);
     bits |= val << bitsavailable;
     bitsavailable += CROSSFIRE_CH_BITS;
     while (bitsavailable >= 8) {
@@ -148,16 +154,66 @@ uint8_t createCrossfireChannelsFrame(uint8_t moduleIdx, uint8_t * frame, int16_t
   return buf - frame;
 }
 
-static void setupPulsesCrossfire(uint8_t module, uint8_t*& p_buf,
-                                 uint8_t endpoint, int16_t* channels,
-                                 uint8_t nChannels)
+#if defined(LUA)
+static void appendCrossfireTelemetry(uint8_t*& out)
+{
+  const auto length = outputTelemetryBuffer.size;
+#if defined(V12_NATIVE_UI)
+  // The channel frame is 27 bytes. Unaligned wide writes can fault in the
+  // non-cacheable DMA buffer on V12.
+  volatile uint8_t* destination = out;
+  for (uint8_t i = 0; i < length; ++i) destination[i] = outputTelemetryBuffer.data[i];
+#else
+  memcpy(out, outputTelemetryBuffer.data, length);
+#endif
+  out += length;
+  outputTelemetryBuffer.reset();
+}
+
+#if defined(V12_NATIVE_UI)
+static void scheduleV12CrossfireTelemetry(const etx_module_driver_t& tx,
+                                         uint8_t* channelsFrame, uint8_t*& end,
+                                         const int16_t* channels)
+{
+  if (!(tx.port->dir_flags & ETX_MOD_FULL_DUPLEX)) {
+    // On a single wire, a second frame can collide with the module's reply.
+    // Allow the existing tool exchange only while ELRS is commanded disarmed.
+    const uint8_t status = end[-2];
+    const bool armed = (status & 0x02) ? crossfireChannelValue(channels, 4) > CROSSFIRE_CENTER
+                                       : (status & 0x01) != 0;
+    if (!armed) {
+      end = channelsFrame;
+      appendCrossfireTelemetry(end);
+    }
+    return;
+  }
+
+  const auto* driver = modulePortGetSerialDrv(tx);
+  const uint32_t baudrate = driver->getBaudrate ? driver->getBaudrate(modulePortGetCtx(tx)) : 0;
+  const auto bytes = end - channelsFrame + outputTelemetryBuffer.size;
+  if (!baudrate || bytes > MODULE_BUFFER_SIZE) return;
+
+  // 8N1 takes ten bits per byte. Leave time for the DMA start and IRQ jitter
+  // so peripheral traffic cannot keep the UART busy into the next mixer cycle.
+  constexpr uint32_t guardUs = 150;
+  const uint32_t durationUs = (uint32_t(bytes) * 10000000u + baudrate - 1) / baudrate;
+  if (durationUs + guardUs < mixerSchedulerTimeToNextTrigger()) appendCrossfireTelemetry(end);
+}
+#endif
+#endif
+
+static void setupPulsesCrossfire(uint8_t module, uint8_t*& p_buf, uint8_t endpoint,
+                                int16_t* channels, const etx_module_driver_t& tx)
 {
 #if defined(LUA)
-  if (outputTelemetryBuffer.destination == endpoint) {
-    auto len = outputTelemetryBuffer.size;
-    memcpy(p_buf, outputTelemetryBuffer.data, len);
-    outputTelemetryBuffer.reset();
-    p_buf += len;
+  const bool queued = outputTelemetryBuffer.destination == endpoint;
+#if defined(V12_NATIVE_UI)
+  const bool channelsFirst = queued && CRSF_ELRS_MIN_VER(module, 3, 3);
+#else
+  constexpr bool channelsFirst = false;
+#endif
+  if (queued && !channelsFirst) {
+    appendCrossfireTelemetry(p_buf);
   } else
 #endif
   {
@@ -198,8 +254,11 @@ static void setupPulsesCrossfire(uint8_t module, uint8_t*& p_buf,
       p_buf += createCrossfireBindFrame(module, p_buf);
       moduleState[module].mode = MODULE_MODE_NORMAL;
     } else {
-      /* TODO: nChannels */
-      p_buf += createCrossfireChannelsFrame(module, p_buf, channels);
+      auto* frame = p_buf;
+      p_buf += createCrossfireChannelsFrame(module, frame, channels);
+#if defined(V12_NATIVE_UI) && defined(LUA)
+      if (channelsFirst) scheduleV12CrossfireTelemetry(tx, frame, p_buf, channels);
+#endif
     }
   }
 }
@@ -233,7 +292,7 @@ static void crossfireSendPulses(void* ctx, uint8_t* buffer, int16_t* channels, u
   if (module == EXTERNAL_MODULE) endpoint = TELEMETRY_ENDPOINT_SPORT;
 #endif
   auto p_buf = buffer;
-  setupPulsesCrossfire(module, p_buf, endpoint, channels, nChannels);
+  setupPulsesCrossfire(module, p_buf, endpoint, channels, mod_st->tx);
 
   auto drv = modulePortGetSerialDrv(mod_st->tx);
   auto drv_ctx = modulePortGetCtx(mod_st->tx);
@@ -484,3 +543,5 @@ const etx_proto_driver_t CrossfireDriver = {
   .onConfigChange = nullptr,
   .txCompleted = modulePortSerialTxCompleted,
 };
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

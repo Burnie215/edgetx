@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -209,3 +208,5 @@ class BaseWidgetFactory : public WidgetFactory
 };
 
 //-----------------------------------------------------------------------------
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -563,3 +562,5 @@ void ModelNotesPage::cleanup()
   if (textViewer) delete textViewer;
   textViewer = nullptr;
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Modified by the V12 Fusion project for release r64 (2026-12-21).
-# V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 """Exercise and count V12 controls using the simulator's normal key input."""
 
 from argparse import ArgumentParser
@@ -2061,7 +2059,7 @@ def verify_flight_attitude(sim, capture=lambda name: None):
     stride = int(size, 16) // 99
     cx, cy = 181, 98
 
-    def sensor_frame(roll, pitch, yaw=-35, timeout=125):
+    def write_attitude(roll, pitch, yaw=-35, timeout=125):
         with open(f"/proc/{sim.process.pid}/mem", "r+b", buffering=0) as memory:
             os.pwrite(memory.fileno(), bytes([255]), streaming_address)
             readings = (round(roll * 10), round(math.radians(pitch) * 1000),
@@ -2069,6 +2067,8 @@ def verify_flight_attitude(sim, capture=lambda name: None):
             for index, value in enumerate(readings):
                 os.pwrite(memory.fileno(), struct.pack("<iiib", value, value, value, timeout),
                           base + index * stride)
+    def sensor_frame(roll, pitch, yaw=-35, timeout=125):
+        write_attitude(roll, pitch, yaw, timeout)
         time.sleep(0.30)
         return sim.screen()
 
@@ -2093,6 +2093,22 @@ def verify_flight_attitude(sim, capture=lambda name: None):
     sim.focus_system_entry(3, 0)
     sim.keys("Return")
     unavailable = sim.screen()
+    latency_ms = []
+    for i in range(16):
+        time.sleep(0.017 + i % 5 * 0.006)
+        pitch, expected = (25, "ground") if i % 2 == 0 else (-25, "sky")
+        start = time.monotonic()
+        write_attitude(25 if i % 2 == 0 else -25, pitch)
+        while surface(sim.screen(), 122, 82) != expected:
+            if time.monotonic() - start > 0.4:
+                raise AssertionError("The live horizon did not follow new attitude telemetry")
+            time.sleep(0.003)
+        latency_ms.append((time.monotonic() - start) * 1000)
+    p90 = sorted(latency_ms)[math.ceil(len(latency_ms) * .9) - 1]
+    print(f"Flight horizon telemetry-to-framebuffer latency: p90 {p90:.1f} ms, "
+          f"worst {max(latency_ms):.1f} ms over {len(latency_ms)} samples", flush=True)
+    if p90 > 80:
+        raise AssertionError("Flight horizon exceeded 80 ms at p90")
     flat = sensor_frame(0, 0)
     capture("Flight-Attitude-Level")
     reticle = pixel(flat, cx - 15, cy)

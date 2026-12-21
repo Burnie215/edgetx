@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# V12 Fusion project. Distributed under the GNU GPL version 2. See LICENSE.
 """Capture comparable V12 screens through the simulator and build a visual report."""
 
 from argparse import ArgumentParser

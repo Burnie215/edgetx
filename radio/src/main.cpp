@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -569,6 +568,9 @@ void guiMain(event_t evt)
 
 // from logs.cpp
 void initLoggingTimer();
+#if defined(V12_NATIVE_UI)
+void writePendingLogSample();
+#endif
 
 __attribute__((weak)) void customUIActions() {}
 
@@ -582,6 +584,9 @@ void perMain()
     checkStorageUpdate();
     initLoggingTimer();  // initialize software timer for logging
   }
+#if defined(V12_NATIVE_UI)
+  writePendingLogSample();
+#endif
 
   handleUsbConnection();
 
@@ -653,10 +658,7 @@ void perMain()
   bindButtonHandler(evt);
 #endif
 
-  if (radioGFEnabled())
-    evalUIFunctions(g_eeGeneral.customFn, globalFunctionsContext);
-  if (modelSFEnabled())
-    evalUIFunctions(g_model.customFn, modelFunctionsContext);
+  evalUISpecialFunctions(true);
 
 #if defined(GUI)
   DEBUG_TIMER_START(debugTimerGuiMain);
@@ -689,3 +691,5 @@ void perMain()
   modelgps::wakeup();
 #endif
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -44,3 +43,5 @@ bool sbusTrainerActive();
 // Release the SBUS trainer receiver, but only if 'ctx' is the current owner.
 // Used when tearing down a serial port that may or may not be in use.
 void sbusTrainerReleaseCtx(void* ctx);
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

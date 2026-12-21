@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r64 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -100,3 +99,5 @@ switch_display_pos_t switchGetDisplayPosition(uint8_t idx)
   return _switch_display[idx];
 }
 #endif
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

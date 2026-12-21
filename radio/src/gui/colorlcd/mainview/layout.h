@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -235,3 +234,5 @@ extern const LayoutFactory* defaultLayout;
 extern WidgetsContainer* customScreens[MAX_CUSTOM_SCREENS];
 
 //-----------------------------------------------------------------------------
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

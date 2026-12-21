@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -25,3 +24,5 @@ void gpsResetUbxParser();
 void gpsConfigureUbx(unsigned step);
 void gpsPollUbxSatellites();
 #endif
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */

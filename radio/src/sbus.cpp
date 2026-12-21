@@ -1,4 +1,3 @@
-/* Modified by the V12 Fusion project for release r62 (2026-12-21). */
 /*
  * Copyright (C) EdgeTX
  *
@@ -127,3 +126,5 @@ static void sbusProcessFrame(int16_t* pulses, const uint8_t* sbus)
 
   trainerResetTimer();
 }
+
+/* Modified by the V12 Fusion project for release r73 (2026-12-21). */
